@@ -1,0 +1,31 @@
+/* tslint:disable */
+/* eslint-disable */
+export const __wbg_rickifyoutput_free: (a: number, b: number) => void;
+export const __wbg_wbg_rayon_poolbuilder_free: (a: number, b: number) => void;
+export const initThreadPool: (a: number) => any;
+export const rickify: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: bigint, l: number) => void;
+export const rickifyoutput_channels: (a: number) => number;
+export const rickifyoutput_end: (a: number) => number;
+export const rickifyoutput_iterations: (a: number) => number;
+export const rickifyoutput_order: (a: number, b: number) => void;
+export const rickifyoutput_rate: (a: number) => number;
+export const rickifyoutput_samples: (a: number, b: number) => void;
+export const rickifyoutput_start: (a: number) => number;
+export const rickifyoutput_swap_count: (a: number) => number;
+export const rickifyoutput_swaps: (a: number, b: number) => void;
+export const wbg_rayon_poolbuilder_build: (a: number) => void;
+export const wbg_rayon_poolbuilder_mainJS: (a: number) => any;
+export const wbg_rayon_poolbuilder_numThreads: (a: number) => number;
+export const wbg_rayon_poolbuilder_receiver: (a: number) => number;
+export const wbg_rayon_start_worker: (a: number) => void;
+export const memory: WebAssembly.Memory;
+export const __wbindgen_export: (a: number, b: number, c: number) => void;
+export const __wbindgen_export2: (a: number) => void;
+export const __wbindgen_export3: () => number;
+export const __wbindgen_externrefs: WebAssembly.Table;
+export const __wbindgen_export4: (a: number, b: number) => number;
+export const __wbindgen_export5: (a: number, b: number, c: number, d: number) => number;
+export const __wbindgen_add_to_stack_pointer: (a: number) => number;
+export const __wbindgen_export6: (a: number) => void;
+export const __wbindgen_thread_destroy: (a?: number, b?: number, c?: number) => void;
+export const __wbindgen_start: (a: number) => void;

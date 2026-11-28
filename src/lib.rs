@@ -1,0 +1,593 @@
+use anyhow::{Context, anyhow, bail};
+use audioadapter_buffers::direct::InterleavedSlice;
+use rand::RngExt;
+use rand::seq::SliceRandom;
+use rayon::prelude::*;
+use rubato::{Fft, FixedSync, Indexing, Resampler};
+use rustfft::{FftPlanner, num_complex::Complex};
+use std::{f32::consts::PI, io::Cursor};
+use symphonia::core::{
+    codecs::{CodecParameters, audio::AudioDecoderOptions},
+    errors::Error,
+    formats::{FormatOptions, TrackType, probe::Hint},
+    io::{MediaSource, MediaSourceStream},
+    meta::MetadataOptions,
+};
+
+#[cfg(target_arch = "wasm32")]
+pub use wasm_bindgen_rayon::init_thread_pool;
+
+#[cfg(target_arch = "wasm32")]
+mod wasm_api {
+    use super::*;
+    use wasm_bindgen::prelude::*;
+
+    #[wasm_bindgen]
+    pub struct RickifyOutput {
+        samples: Vec<i16>,
+        rate: u32,
+        channels: u16,
+        start: f32,
+        end: f32,
+        iterations: u64,
+        order: Vec<u32>,
+        swaps: Vec<u32>,
+    }
+
+    #[wasm_bindgen]
+    impl RickifyOutput {
+        #[wasm_bindgen(getter)]
+        pub fn samples(&self) -> Vec<i16> {
+            self.samples.clone()
+        }
+
+        #[wasm_bindgen(getter)]
+        pub fn rate(&self) -> u32 {
+            self.rate
+        }
+
+        #[wasm_bindgen(getter)]
+        pub fn channels(&self) -> u16 {
+            self.channels
+        }
+
+        #[wasm_bindgen(getter)]
+        pub fn start(&self) -> f32 {
+            self.start
+        }
+
+        #[wasm_bindgen(getter)]
+        pub fn end(&self) -> f32 {
+            self.end
+        }
+
+        #[wasm_bindgen(getter)]
+        pub fn iterations(&self) -> f64 {
+            self.iterations as f64
+        }
+
+        #[wasm_bindgen(getter)]
+        pub fn order(&self) -> Vec<u32> {
+            self.order.clone()
+        }
+
+        #[wasm_bindgen(getter)]
+        pub fn swaps(&self) -> Vec<u32> {
+            self.swaps.clone()
+        }
+
+        #[wasm_bindgen(getter)]
+        pub fn swap_count(&self) -> usize {
+            self.swaps.len() / 2
+        }
+    }
+
+    #[wasm_bindgen]
+    pub fn rickify(
+        file: Vec<u8>,
+        target: Vec<u8>,
+        file_ext: Option<String>,
+        target_ext: Option<String>,
+        chunk: u32,
+        max_iterations: u64,
+        percent: f32,
+    ) -> Result<RickifyOutput, JsError> {
+        console_error_panic_hook::set_once();
+        let (r1, r2) = rayon::join(
+            || AudioData::from_bytes(file, file_ext.as_deref()),
+            || AudioData::from_bytes(target, target_ext.as_deref()),
+        );
+
+        let d1 = r1.map_err(|e| JsError::new(&format!("{e:#}")))?;
+        let d2 = r2.map_err(|e| JsError::new(&format!("{e:#}")))?;
+
+        let o = run(
+            &d1,
+            &d2,
+            &Options {
+                chunk,
+                max_iterations,
+                percent,
+            },
+        )
+        .map_err(|e| JsError::new(&format!("{e:#}")))?;
+
+        let swaps = o
+            .swaps
+            .into_iter()
+            .flat_map(|(a, b)| [a as u32, b as u32])
+            .collect();
+
+        let order = o.order.into_iter().map(|x| x as u32).collect();
+
+        Ok(RickifyOutput {
+            samples: o.samples,
+            rate: o.rate,
+            channels: o.channels,
+            start: o.start,
+            end: o.end,
+            iterations: o.iterations,
+            order,
+            swaps,
+        })
+    }
+}
+
+const K: u64 = 500_000;
+
+#[derive(Clone, Debug)]
+pub struct Options {
+    pub chunk: u32,
+    pub max_iterations: u64,
+    pub percent: f32,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            chunk: 10,
+            max_iterations: 10_000_000,
+            percent: 100.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Output {
+    pub samples: Vec<i16>,
+    pub rate: u32,
+    pub channels: u16,
+    pub start: f32,
+    pub end: f32,
+    pub iterations: u64,
+    pub order: Vec<usize>,
+    pub swaps: Vec<(usize, usize)>,
+}
+
+pub fn run(d1: &AudioData, target: &AudioData, opts: &Options) -> anyhow::Result<Output> {
+    let resampled;
+    let d2 = if d1.rate() != target.rate() {
+        resampled = target.resample(d1.rate())?;
+        &resampled
+    } else {
+        target
+    };
+
+    let (mut s1, mut s2) = rayon::join(|| d1.spectra(opts.chunk), || d2.spectra(opts.chunk));
+    let n = s1.len().min(s2.len());
+
+    if n < 2 {
+        bail!("need at least two full chunks in both files");
+    }
+
+    center(&mut s1, &mut s2);
+
+    let start = (0..n).map(|k| dot(&s1[k], &s2[k])).sum::<f32>() / n as f32 * 100.0;
+    let mut order: Vec<usize> = (0..n).collect();
+    let mut pos: Vec<usize> = (0..n).collect();
+    let mut rng = rand::rng();
+    let mut gain = 0.0f32;
+    let mut ct = 0u64;
+    let mut swaps: Vec<(usize, usize)> = Vec::new();
+    let block = (n / rayon::current_num_threads()).max(2);
+    let target_gain = (opts.percent - start).max(0.0) / 100.0 * n as f32;
+
+    while ct < opts.max_iterations && gain < target_gain - 1e-6 {
+        pos.shuffle(&mut rng);
+        let remaining = target_gain - gain;
+
+        let results: Vec<(Vec<usize>, f32, Vec<(usize, usize)>)> = pos
+            .par_chunks(block)
+            .map(|ps| {
+                let m = ps.len();
+                let budget = remaining * m as f32 / n as f32;
+                let mut o: Vec<usize> = ps.iter().map(|&p| order[p]).collect();
+                let mut cur: Vec<f32> = ps
+                    .iter()
+                    .zip(&o)
+                    .map(|(&p, &t)| dot(&s1[t], &s2[p]))
+                    .collect();
+                let mut rng = rand::rng();
+                let mut g = 0.0f32;
+                let mut log: Vec<(usize, usize)> = Vec::new();
+
+                if m >= 2 {
+                    for _ in 0..K {
+                        let i = rng.random_range(0..m);
+                        let mut j = rng.random_range(0..m - 1);
+
+                        if j >= i {
+                            j += 1;
+                        }
+
+                        let a = dot(&s1[o[j]], &s2[ps[i]]);
+                        let b = dot(&s1[o[i]], &s2[ps[j]]);
+                        let delta = a + b - cur[i] - cur[j];
+
+                        if delta > 0.0 && g + delta <= budget {
+                            o.swap(i, j);
+                            cur[i] = a;
+                            cur[j] = b;
+                            g += delta;
+                            log.push((ps[i], ps[j]));
+                        }
+                    }
+                }
+
+                (o, g, log)
+            })
+            .collect();
+
+        let before = gain;
+
+        for (ps, (o, g, log)) in pos.chunks(block).zip(results) {
+            for (&p, &t) in ps.iter().zip(&o) {
+                order[p] = t;
+            }
+
+            gain += g;
+            ct += K;
+            swaps.extend(log);
+        }
+
+        if gain - before <= 0.0 {
+            break;
+        }
+    }
+
+    Ok(Output {
+        samples: d1.render(&order, opts.chunk),
+        rate: d1.rate(),
+        channels: d1.channels() as u16,
+        start,
+        end: start + gain / n as f32 * 100.0,
+        iterations: ct,
+        order,
+        swaps,
+    })
+}
+
+#[derive(Clone, Debug)]
+pub struct AudioData {
+    bytes: Vec<u8>,
+    rate: u32,
+    channels: usize,
+}
+
+impl AudioData {
+    pub fn from_reader<R: MediaSource + 'static>(
+        reader: R,
+        ext: Option<&str>,
+    ) -> anyhow::Result<Self> {
+        let mss = MediaSourceStream::new(Box::new(reader), Default::default());
+        let mut hint = Hint::new();
+
+        if let Some(ext) = ext {
+            hint.with_extension(ext);
+        }
+
+        let mut format = symphonia::default::get_probe().probe(
+            &hint,
+            mss,
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )?;
+
+        let track = format
+            .default_track(TrackType::Audio)
+            .context("no default audio track found")?;
+
+        let track_id = track.id;
+
+        let params = match &track.codec_params {
+            Some(CodecParameters::Audio(p)) => p.clone(),
+            _ => return Err(anyhow!("no audio codec params")),
+        };
+
+        let mut decoder = symphonia::default::get_codecs()
+            .make_audio_decoder(&params, &AudioDecoderOptions::default())?;
+
+        let (mut bytes, mut scratch) = (Vec::new(), Vec::<i16>::new());
+
+        loop {
+            let packet = match format.next_packet() {
+                Ok(Some(p)) => p,
+                Ok(None) | Err(Error::ResetRequired) => break,
+                Err(e) => return Err(e.into()),
+            };
+
+            if packet.track_id != track_id {
+                continue;
+            }
+
+            match decoder.decode(&packet) {
+                Ok(decoded) => {
+                    decoded.copy_to_vec_interleaved(&mut scratch);
+
+                    for s in &scratch {
+                        bytes.extend_from_slice(&s.to_le_bytes());
+                    }
+                }
+                Err(Error::DecodeError(_)) | Err(Error::IoError(_)) => continue,
+                Err(e) => return Err(e.into()),
+            }
+        }
+
+        Ok(Self {
+            bytes,
+            rate: params.sample_rate.unwrap_or(44100),
+            channels: params.channels.as_ref().map_or(1, |c| c.count()),
+        })
+    }
+
+    pub fn from_bytes(data: Vec<u8>, ext: Option<&str>) -> anyhow::Result<Self> {
+        Self::from_reader(Cursor::new(data), ext)
+    }
+
+    pub fn channels(&self) -> usize {
+        self.channels
+    }
+
+    pub fn rate(&self) -> u32 {
+        self.rate
+    }
+
+    fn resample(&self, rate: u32) -> anyhow::Result<Self> {
+        let ch = self.channels;
+
+        if rate == 0 || self.rate == 0 || ch == 0 {
+            bail!("invalid sample rate or channel count");
+        }
+
+        if rate == self.rate {
+            return Ok(self.clone());
+        }
+
+        let frames = self.bytes.len() / (ch * 2);
+
+        if frames == 0 {
+            bail!("audio contains no complete frames");
+        }
+
+        let expected_frames = (frames as u128 * rate as u128 / self.rate as u128) as usize;
+
+        let mut resampler = Fft::<f32>::new(
+            self.rate as usize,
+            rate as usize,
+            1024,
+            ch,
+            FixedSync::Input,
+        )?;
+
+        let input_chunk = resampler.input_frames_next();
+        let output_max = resampler.output_frames_max();
+        let delay = resampler.output_delay();
+
+        let mut input_buf = vec![0.0f32; input_chunk * ch];
+        let mut output_buf = vec![0.0f32; output_max * ch];
+        let mut bytes = Vec::with_capacity(expected_frames * ch * 2);
+
+        let mut offset = 0usize;
+        let mut skipped = 0usize;
+        let mut written_total = 0usize;
+
+        while offset < frames {
+            let valid = (frames - offset).min(input_chunk);
+            input_buf.fill(0.0);
+
+            for i in 0..valid * ch {
+                let p = (offset * ch + i) * 2;
+                input_buf[i] =
+                    i16::from_le_bytes([self.bytes[p], self.bytes[p + 1]]) as f32 / 32768.0;
+            }
+
+            let input = InterleavedSlice::new(&input_buf, ch, input_chunk)?;
+            let mut output = InterleavedSlice::new_mut(&mut output_buf, ch, output_max)?;
+            let indexing = Indexing::new().partial_len(valid);
+
+            let (_, written) =
+                resampler.process_into_buffer(&input, &mut output, Some(&indexing))?;
+
+            let mut start = 0usize;
+
+            if skipped < delay {
+                let n = (delay - skipped).min(written);
+                skipped += n;
+                start += n;
+            }
+
+            let remaining = expected_frames.saturating_sub(written_total);
+            let count = (written - start).min(remaining);
+
+            for sample in &output_buf[start * ch..(start + count) * ch] {
+                let sample = (sample * 32768.0).round().clamp(-32768.0, 32767.0) as i16;
+                bytes.extend_from_slice(&sample.to_le_bytes());
+            }
+
+            written_total += count;
+            offset += valid;
+        }
+
+        Ok(Self {
+            bytes,
+            rate,
+            channels: ch,
+        })
+    }
+
+    fn spectra(&self, ms: u32) -> Vec<Vec<f32>> {
+        let (ch, frames) = (self.channels(), self.rate() as usize * ms as usize / 1000);
+
+        let fft = FftPlanner::new().plan_fft_forward(frames);
+
+        let window: Vec<f32> = (0..frames)
+            .map(|i| 0.5 - 0.5 * (2.0 * PI * i as f32 / frames as f32).cos())
+            .collect();
+
+        self.bytes
+            .par_chunks(self.chunk_size(ms))
+            .filter(|c| c.len() == frames * ch * 2)
+            .map(|chunk| {
+                let mut buf = vec![Complex::new(0.0f32, 0.0); frames];
+
+                for (i, frame) in chunk.chunks_exact(ch * 2).enumerate() {
+                    let mono = frame
+                        .chunks_exact(2)
+                        .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32)
+                        .sum::<f32>()
+                        / ch as f32;
+
+                    buf[i].re = mono / i16::MAX as f32 * window[i];
+                }
+
+                fft.process(&mut buf);
+
+                let bands = 32;
+                let half = frames / 2;
+
+                let mut mags: Vec<f32> = (0..bands)
+                    .map(|b| {
+                        let lo = (half as f32).powf(b as f32 / bands as f32) as usize;
+                        let hi = ((half as f32).powf((b + 1) as f32 / bands as f32) as usize)
+                            .max(lo + 1)
+                            .min(half);
+
+                        buf[lo..hi].iter().map(|c| c.norm()).sum::<f32>().ln_1p()
+                    })
+                    .collect();
+
+                let norm = mags.iter().map(|m| m * m).sum::<f32>().sqrt();
+
+                if norm > 0.0 {
+                    mags.iter_mut().for_each(|m| *m /= norm);
+                }
+
+                mags
+            })
+            .collect()
+    }
+
+    fn chunk_size(&self, ms: u32) -> usize {
+        ((self.rate() as usize * ms as usize / 1000) * self.channels() * 2).max(self.channels() * 2)
+    }
+
+    fn render(&self, order: &[usize], ms: u32) -> Vec<i16> {
+        let ch = self.channels();
+        let tile = (self.rate() as usize * ms as usize / 1000).max(1);
+        let fade = (tile / 4).max(1);
+        let span = tile + 2 * fade;
+        let src_frames = self.bytes.len() / (2 * ch);
+        let total = order.len() * tile;
+        let mut out = vec![0i16; total * ch];
+        let mut buffer = vec![0.0f32; tile * ch];
+
+        for block in 0..order.len() {
+            buffer.fill(0.0);
+
+            let block_start = block * tile;
+            let block_end = block_start + tile;
+            let first = block.saturating_sub(1);
+            let last = (block + 1).min(order.len().saturating_sub(1));
+
+            for k in first..=last {
+                let t = order[k];
+
+                for idx in 0..span {
+                    let output_frame = (k * tile + idx) as isize - fade as isize;
+
+                    if output_frame < block_start as isize
+                        || output_frame >= block_end as isize
+                        || output_frame < 0
+                    {
+                        continue;
+                    }
+
+                    let source_frame = (t * tile + idx) as isize - fade as isize;
+
+                    if source_frame < 0 || source_frame as usize >= src_frames {
+                        continue;
+                    }
+
+                    let w = if idx < 2 * fade {
+                        idx as f32 / (2 * fade) as f32
+                    } else if idx >= tile {
+                        (span - idx) as f32 / (2 * fade) as f32
+                    } else {
+                        1.0
+                    };
+
+                    let output_index = (output_frame as usize - block_start) * ch;
+
+                    for c in 0..ch {
+                        let source_index = (source_frame as usize * ch + c) * 2;
+                        let sample = i16::from_le_bytes([
+                            self.bytes[source_index],
+                            self.bytes[source_index + 1],
+                        ]);
+
+                        buffer[output_index + c] += sample as f32 * w;
+                    }
+                }
+            }
+
+            let output_index = block_start * ch;
+
+            for (i, sample) in buffer.iter().enumerate() {
+                out[output_index + i] = sample.round().clamp(-32768.0, 32767.0) as i16;
+            }
+
+            if output_index + buffer.len() >= total * ch {
+                break;
+            }
+        }
+
+        out
+    }
+}
+
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+fn center(a: &mut [Vec<f32>], b: &mut [Vec<f32>]) {
+    let n = (a.len() + b.len()) as f32;
+    let mut mean = vec![0.0f32; a[0].len()];
+
+    for v in a.iter().chain(b.iter()) {
+        for (m, x) in mean.iter_mut().zip(v) {
+            *m += x / n;
+        }
+    }
+
+    for v in a.iter_mut().chain(b.iter_mut()) {
+        for (x, m) in v.iter_mut().zip(&mean) {
+            *x -= m;
+        }
+
+        let norm = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+
+        if norm > 0.0 {
+            v.iter_mut().for_each(|x| *x /= norm);
+        }
+    }
+}

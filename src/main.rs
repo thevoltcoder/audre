@@ -1,0 +1,74 @@
+#![cfg(not(target_arch = "wasm32"))]
+
+use clap::Parser;
+use rickify::{AudioData, Options, run};
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+};
+
+#[derive(Parser, Debug)]
+#[command(about = "Rickify (cli version)", version)]
+struct Cli {
+    file: PathBuf,
+    target: PathBuf,
+    #[arg(short, long, default_value = "out.wav", help = "Output WAV path")]
+    output: PathBuf,
+    #[arg(short, long, default_value_t = 10, help = "The chunk length in ms")]
+    chunk: u32,
+    #[arg(
+        short,
+        long,
+        default_value_t = 10_000_000,
+        help = "The maximum amount of iterations"
+    )]
+    max_iterations: u64,
+    #[arg(short, long, default_value_t = 100.0, help = "The target percentage")]
+    percent: f32,
+}
+
+fn load(path: &Path) -> anyhow::Result<AudioData> {
+    let ext = path.extension().and_then(|e| e.to_str());
+    AudioData::from_reader(File::open(path)?, ext)
+}
+
+fn save(out: &rickify::Output, path: &Path) -> anyhow::Result<()> {
+    let spec = hound::WavSpec {
+        channels: out.channels,
+        sample_rate: out.rate,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut w = hound::WavWriter::create(path, spec)?;
+    for &s in &out.samples {
+        w.write_sample(s)?;
+    }
+    w.finalize()?;
+    Ok(())
+}
+
+fn main() -> anyhow::Result<()> {
+    let cli = Cli::parse();
+    let (d1, d2) = {
+        let (r1, r2) = rayon::join(|| load(&cli.file), || load(&cli.target));
+        (r1?, r2?)
+    };
+    let out = run(
+        &d1,
+        &d2,
+        &Options {
+            chunk: cli.chunk,
+            max_iterations: cli.max_iterations,
+            percent: cli.percent,
+        },
+    )?;
+    save(&out, &cli.output)?;
+    println!(
+        "{:.1}% -> {:.1}% match after {} iterations, saved to {}",
+        out.start,
+        out.end,
+        out.iterations,
+        cli.output.display()
+    );
+    Ok(())
+}

@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>rickify</title>
+</head>
+<body>
+    <h2><a href="license.html">Third Party Licenses</a></h2>
+    <input type="file" id="file" accept="audio/*" hidden>
+    <input type="file" id="target" accept="audio/*" hidden>
+
+    <button id="selectFile">Select File</button>
+    <span id="fileName">No file selected</span>
+    <br><br>
+    <button id="selectTarget">Select Target</button>
+    <span id="targetName">No target selected</span>
+    <br><br>
+
+    <label for="chunk">Chunk</label>
+    <input type="number" id="chunk" value="10" min="1" step="1">
+    <span>ms</span>
+    <br>
+    <label for="maxIterations">Max Iterations</label>
+    <input type="number" id="maxIterations" value="10000000" min="1" step="1">
+    <br>
+    <label for="percent">Percent</label>
+    <input type="number" id="percent" value="100" min="0" max="100" step="0.1">
+    <span>%</span>
+    <br><br>
+
+    <button id="run" disabled>Run Rickify</button>
+    <br><br>
+
+    <h3>Audio Output</h3>
+    <div id="output">No output yet.</div>
+    <div id="stats"></div>
+
+    <script type="module">
+        import init, { rickify, initThreadPool } from "./pkg/rickify.js";
+
+        const $ = id => document.getElementById(id);
+        let file = null;
+        let target = null;
+        let ready = false;
+        let wasm = null;
+        let outputUrl = null;
+
+        $("selectFile").onclick = () => $("file").click();
+        $("selectTarget").onclick = () => $("target").click();
+
+        function update() {
+            $("run").disabled = !file || !target || !ready;
+        }
+
+        $("file").onchange = e => {
+            file = e.target.files[0] || null;
+            $("fileName").textContent = file?.name || "No file selected";
+            update();
+        };
+
+        $("target").onchange = e => {
+            target = e.target.files[0] || null;
+            $("targetName").textContent = target?.name || "No target selected";
+            update();
+        };
+
+        async function initialize() {
+            try {
+                if (!crossOriginIsolated)
+                    throw new Error("Cross-origin isolation is not enabled.");
+
+                wasm = await init();
+
+                console.log({
+                    memory: wasm.memory,
+                    memoryBytes: wasm.memory?.buffer.byteLength,
+                    shared: wasm.memory?.buffer instanceof SharedArrayBuffer
+                });
+
+                await initThreadPool(navigator.hardwareConcurrency || 4);
+
+                ready = true;
+                $("output").textContent = "Ready.";
+                update();
+            } catch (e) {
+                console.error(e);
+                $("output").textContent = e.stack || String(e);
+            }
+        }
+
+        $("run").onclick = async () => {
+            $("run").disabled = true;
+            $("output").textContent = "Processing...";
+            $("stats").replaceChildren();
+
+            try {
+                const chunk = Number($("chunk").value);
+                const maxIterations = BigInt($("maxIterations").value);
+                const percent = Number($("percent").value);
+
+                if (!Number.isInteger(chunk) || chunk < 1)
+                    throw new Error("Chunk must be a positive integer.");
+
+                if (maxIterations < 1n)
+                    throw new Error("Max iterations must be at least 1.");
+
+                if (!Number.isFinite(percent) || percent < 0 || percent > 100)
+                    throw new Error("Percent must be between 0 and 100.");
+
+                const [f, t] = await Promise.all([
+                    file.arrayBuffer(),
+                    target.arrayBuffer()
+                ]);
+
+                console.log("Before:", {
+                    memory: wasm.memory.buffer.byteLength,
+                    input: f.byteLength,
+                    target: t.byteLength
+                });
+
+                const result = rickify(
+                    new Uint8Array(f),
+                    new Uint8Array(t),
+                    file.name.split(".").pop(),
+                    target.name.split(".").pop(),
+                    chunk,
+                    maxIterations,
+                    percent
+                );
+
+                console.log("After:", {
+                    memory: wasm.memory.buffer.byteLength,
+                    samples: result.samples.length
+                });
+
+                window.rickifyResult = result;
+
+                const samples = result.samples;
+                const channels = result.channels;
+                const rate = result.rate;
+                const dataSize = samples.length * 2;
+                const buffer = new ArrayBuffer(44 + dataSize);
+                const view = new DataView(buffer);
+
+                const write = (offset, value) => {
+                    for (let i = 0; i < value.length; i++)
+                        view.setUint8(offset + i, value.charCodeAt(i));
+                };
+
+                write(0, "RIFF");
+                view.setUint32(4, 36 + dataSize, true);
+                write(8, "WAVE");
+                write(12, "fmt ");
+                view.setUint32(16, 16, true);
+                view.setUint16(20, 1, true);
+                view.setUint16(22, channels, true);
+                view.setUint32(24, rate, true);
+                view.setUint32(28, rate * channels * 2, true);
+                view.setUint16(32, channels * 2, true);
+                view.setUint16(34, 16, true);
+                write(36, "data");
+                view.setUint32(40, dataSize, true);
+
+                for (let i = 0; i < samples.length; i++)
+                    view.setInt16(44 + i * 2, samples[i], true);
+
+                const blob = new Blob([buffer], { type: "audio/wav" });
+                const url = URL.createObjectURL(blob);
+
+                const audio = document.createElement("audio");
+                audio.controls = true;
+                audio.src = url;
+                audio.style.width = "100%";
+
+                $("output").replaceChildren(audio);
+
+                if (outputUrl)
+                    URL.revokeObjectURL(outputUrl);
+
+                outputUrl = url;
+
+                $("stats").innerHTML = `
+                    <p>Accuracy: ${result.end}%</p>
+                    <p>Iterations: ${result.iterations}</p>
+                    <p>Swaps: ${result.swap_count}</p>
+                `;
+            } catch (e) {
+                console.error(e);
+                $("output").textContent = e.stack || String(e);
+            } finally {
+                update();
+            }
+        };
+
+        initialize();
+    </script>
+</body>
+</html>
