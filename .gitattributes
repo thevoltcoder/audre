@@ -1,2 +1,2 @@
 # unlist all wasm-related .js files
-pkg/*.js linguist-generated
+pkg/** linguist-generated linguist-vendored
