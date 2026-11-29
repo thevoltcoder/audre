@@ -1,3 +1,5 @@
+#![cfg(feature = "gpu")]
+
 use super::*;
 use wgpu::util::DeviceExt;
 

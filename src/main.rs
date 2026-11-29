@@ -1,7 +1,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use clap::Parser;
-use rickify::{AudioData, Options, decode_target_spectra, run};
+use rickify::{AudioData, Options, decode_target_spectra, run_blocking};
 use std::{
     fs::File,
     path::{Path, PathBuf},
@@ -63,13 +63,14 @@ fn main() -> anyhow::Result<()> {
         cli.chunk,
     )?;
 
-    let out = run(
+    let out = run_blocking(
         d1,
         target,
         &Options {
             chunk: cli.chunk,
             max_iterations: cli.max_iterations,
             percent: cli.percent,
+            use_gpu: cfg!(feature = "gpu"),
         },
     )?;
 

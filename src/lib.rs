@@ -187,8 +187,8 @@ pub struct Output {
 }
 
 pub struct TargetSpectra {
-    spectra: Vec<[f32; BANDS]>,
-    rate: u32,
+    pub spectra: Vec<[f32; BANDS]>,
+    pub rate: u32,
 }
 
 mod gpu;
@@ -198,10 +198,10 @@ pub async fn run(
     target: TargetSpectra,
     opts: &Options,
 ) -> anyhow::Result<Output> {
+    #[cfg(feature = "gpu")]
     if opts.use_gpu {
         return gpu::run(source, target, opts).await;
     }
-
     run_cpu(source, target, opts)
 }
 
@@ -517,17 +517,17 @@ impl AudioData {
     }
 }
 
-struct SpectrumBuilder {
-    tile_frames: usize,
-    channels: usize,
-    pending: Vec<i16>,
-    spectra: Vec<[f32; BANDS]>,
-    window: Vec<f32>,
-    fft: Arc<dyn rustfft::Fft<f32>>,
+pub struct SpectrumBuilder {
+    pub tile_frames: usize,
+    pub channels: usize,
+    pub pending: Vec<i16>,
+    pub spectra: Vec<[f32; BANDS]>,
+    pub window: Vec<f32>,
+    pub fft: Arc<dyn rustfft::Fft<f32>>,
 }
 
 impl SpectrumBuilder {
-    fn new(rate: u32, channels: usize, ms: u32) -> anyhow::Result<Self> {
+    pub fn new(rate: u32, channels: usize, ms: u32) -> anyhow::Result<Self> {
         let tile_frames = (rate as usize * ms as usize / 1000).max(1);
 
         if channels == 0 || tile_frames < 2 {
@@ -549,7 +549,7 @@ impl SpectrumBuilder {
         })
     }
 
-    fn push_interleaved_i16(&mut self, samples: &[i16]) {
+    pub fn push_interleaved_i16(&mut self, samples: &[i16]) {
         for frame in samples.chunks_exact(self.channels) {
             let mono = frame.iter().map(|&x| x as i32).sum::<i32>() / self.channels as i32;
 
@@ -557,7 +557,7 @@ impl SpectrumBuilder {
         }
     }
 
-    fn push_interleaved_f32(&mut self, samples: &[f32]) {
+    pub fn push_interleaved_f32(&mut self, samples: &[f32]) {
         for frame in samples.chunks_exact(self.channels) {
             let mono = frame
                 .iter()
@@ -588,7 +588,7 @@ impl SpectrumBuilder {
         }
     }
 
-    fn finish(mut self, expected_frames: Option<usize>) -> Vec<[f32; BANDS]> {
+    pub fn finish(mut self, expected_frames: Option<usize>) -> Vec<[f32; BANDS]> {
         if let Some(frames) = expected_frames {
             self.spectra.truncate(frames / self.tile_frames);
         }
@@ -619,7 +619,7 @@ fn spectrum_from_fft(buf: &[Complex<f32>]) -> [f32; BANDS] {
     mags
 }
 
-fn decode_target_spectra(
+pub fn decode_target_spectra(
     data: Vec<u8>,
     ext: Option<&str>,
     output_rate: u32,

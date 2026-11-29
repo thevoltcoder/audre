@@ -7,6 +7,7 @@ license = "MIT"
 [features]
 default = []
 cli = []
+gpu = ["dep:wgpu"]
 
 [lib]
 name = "rickify"
@@ -36,20 +37,21 @@ rayon = "1.12.0"
 rubato = { version = "5.1.0", default-features = false, features = ["fft_resampler"] }
 rustfft = "6.4.1"
 symphonia = { version = "0.6.1", features = ["all"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+wgpu = { version = "30.0.2", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+console_error_panic_hook = "0.1"
+getrandom = { version = "0.4", features = ["wasm_js"] }
+wasm-bindgen = "0.2.130"
 wasm-bindgen-futures = "0.4.80"
+wasm-bindgen-rayon = { version = "1.3.0", features = ["no-bundler"] }
+web-sys = { version = "0.3.107", features = ["console"] }
 wgpu = { version = "30.0.2", default-features = false, features = [
     "std",
     "parking_lot",
     "webgpu",
     "wgsl",
 ] }
-
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-clap = { version = "4.6.10", features = ["derive"] }
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-console_error_panic_hook = "0.1"
-getrandom = { version = "0.4", features = ["wasm_js"] }
-wasm-bindgen = "0.2.130"
-wasm-bindgen-rayon = { version = "1.3.0", features = ["no-bundler"] }
-web-sys = { version = "0.3.107", features = ["console"] }
