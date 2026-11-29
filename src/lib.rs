@@ -5,7 +5,7 @@ use rand::seq::SliceRandom;
 use rayon::prelude::*;
 use rubato::{Fft, FixedSync, Indexing, Resampler};
 use rustfft::{FftPlanner, num_complex::Complex};
-use std::{f32::consts::PI, io::Cursor};
+use std::{f32::consts::PI, io::Cursor, sync::Arc};
 use symphonia::core::{
     codecs::{CodecParameters, audio::AudioDecoderOptions},
     errors::Error,
@@ -104,17 +104,24 @@ mod wasm_api {
         percent: f32,
     ) -> Result<RickifyOutput, JsError> {
         console_error_panic_hook::set_once();
+
         let (r1, r2) = rayon::join(
             || AudioData::from_bytes(file, file_ext.as_deref()),
-            || AudioData::from_bytes(target, target_ext.as_deref()),
+            || decode_target_spectra(target, target_ext.as_deref(), 0, chunk),
         );
 
         let d1 = r1.map_err(|e| JsError::new(&format!("{e:#}")))?;
-        let d2 = r2.map_err(|e| JsError::new(&format!("{e:#}")))?;
+        let target_data = r2.map_err(|e| JsError::new(&format!("{e:#}")))?;
+
+        let target_data = if target_data.rate == 0 {
+            return Err(JsError::new("invalid target sample rate"));
+        } else {
+            target_data
+        };
 
         let o = run(
-            &d1,
-            &d2,
+            d1,
+            target_data,
             &Options {
                 chunk,
                 max_iterations,
@@ -146,6 +153,7 @@ mod wasm_api {
 }
 
 const K: u64 = 500_000;
+const BANDS: usize = 32;
 
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -177,24 +185,19 @@ pub struct Output {
     pub too_short: bool,
 }
 
-pub fn run(d1: &AudioData, target: &AudioData, opts: &Options) -> anyhow::Result<Output> {
-    let resampled;
-    let d2 = if d1.rate() != target.rate() {
-        resampled = target.resample(d1.rate())?;
-        &resampled
-    } else {
-        target
-    };
+pub struct TargetSpectra {
+    spectra: Vec<[f32; BANDS]>,
+    rate: u32,
+}
 
-    let trimmed;
-    let d1 = if d1.frames() > d2.frames() {
-        trimmed = d1.truncated(d2.frames());
-        &trimmed
-    } else {
-        d1
-    };
+pub fn run(mut source: AudioData, target: TargetSpectra, opts: &Options) -> anyhow::Result<Output> {
+    if source.rate() == 0 || source.channels() == 0 {
+        bail!("invalid source audio format");
+    }
 
-    let (mut s1, mut s2) = rayon::join(|| d1.spectra(opts.chunk), || d2.spectra(opts.chunk));
+    let mut s1 = source.spectra(opts.chunk);
+    let mut s2 = target.spectra;
+
     let n = s1.len().min(s2.len());
     let too_short = s1.len() < s2.len();
 
@@ -202,9 +205,16 @@ pub fn run(d1: &AudioData, target: &AudioData, opts: &Options) -> anyhow::Result
         bail!("need at least two full chunks in both files");
     }
 
+    s1.truncate(n);
+    s2.truncate(n);
+
+    let tile = (source.rate() as usize * opts.chunk as usize / 1000).max(1);
+    source.bytes.truncate(n * tile * source.channels * 2);
+
     center(&mut s1, &mut s2);
 
     let start = (0..n).map(|k| dot(&s1[k], &s2[k])).sum::<f32>() / n as f32 * 100.0;
+
     let mut order: Vec<usize> = (0..n).collect();
     let mut pos: Vec<usize> = (0..n).collect();
     let mut rng = rand::rng();
@@ -229,6 +239,7 @@ pub fn run(d1: &AudioData, target: &AudioData, opts: &Options) -> anyhow::Result
                     .zip(&o)
                     .map(|(&p, &t)| dot(&s1[t], &s2[p]))
                     .collect();
+
                 let mut rng = rand::rng();
                 let mut g = 0.0f32;
                 let mut log: Vec<(usize, usize)> = Vec::new();
@@ -278,9 +289,9 @@ pub fn run(d1: &AudioData, target: &AudioData, opts: &Options) -> anyhow::Result
     }
 
     Ok(Output {
-        samples: d1.render(&order, opts.chunk),
-        rate: d1.rate(),
-        channels: d1.channels() as u16,
+        samples: source.render(&order, opts.chunk),
+        rate: source.rate(),
+        channels: source.channels() as u16,
         start,
         end: start + gain / n as f32 * 100.0,
         iterations: ct,
@@ -330,7 +341,15 @@ impl AudioData {
         let mut decoder = symphonia::default::get_codecs()
             .make_audio_decoder(&params, &AudioDecoderOptions::default())?;
 
-        let (mut bytes, mut scratch) = (Vec::new(), Vec::<i16>::new());
+        let rate = params.sample_rate.unwrap_or(44100);
+        let channels = params.channels.as_ref().map_or(1, |c| c.count());
+
+        if rate == 0 || channels == 0 {
+            bail!("invalid audio sample rate or channel count");
+        }
+
+        let mut bytes = Vec::new();
+        let mut scratch = Vec::<i16>::new();
 
         loop {
             let packet = match format.next_packet() {
@@ -345,10 +364,13 @@ impl AudioData {
 
             match decoder.decode(&packet) {
                 Ok(decoded) => {
+                    scratch.clear();
                     decoded.copy_to_vec_interleaved(&mut scratch);
 
-                    for s in &scratch {
-                        bytes.extend_from_slice(&s.to_le_bytes());
+                    bytes.reserve(scratch.len() * 2);
+
+                    for sample in &scratch {
+                        bytes.extend_from_slice(&sample.to_le_bytes());
                     }
                 }
                 Err(Error::DecodeError(_)) | Err(Error::IoError(_)) => continue,
@@ -358,8 +380,8 @@ impl AudioData {
 
         Ok(Self {
             bytes,
-            rate: params.sample_rate.unwrap_or(44100),
-            channels: params.channels.as_ref().map_or(1, |c| c.count()),
+            rate,
+            channels,
         })
     }
 
@@ -375,100 +397,16 @@ impl AudioData {
         self.rate
     }
 
-    fn resample(&self, rate: u32) -> anyhow::Result<Self> {
+    fn spectra(&self, ms: u32) -> Vec<[f32; BANDS]> {
         let ch = self.channels;
-
-        if rate == 0 || self.rate == 0 || ch == 0 {
-            bail!("invalid sample rate or channel count");
-        }
-
-        if rate == self.rate {
-            return Ok(self.clone());
-        }
-
-        let frames = self.bytes.len() / (ch * 2);
-
-        if frames == 0 {
-            bail!("audio contains no complete frames");
-        }
-
-        let expected_frames = (frames as u128 * rate as u128 / self.rate as u128) as usize;
-
-        let mut resampler = Fft::<f32>::new(
-            self.rate as usize,
-            rate as usize,
-            1024,
-            ch,
-            FixedSync::Input,
-        )?;
-
-        let input_chunk = resampler.input_frames_next();
-        let output_max = resampler.output_frames_max();
-        let delay = resampler.output_delay();
-
-        let mut input_buf = vec![0.0f32; input_chunk * ch];
-        let mut output_buf = vec![0.0f32; output_max * ch];
-        let mut bytes = Vec::with_capacity(expected_frames * ch * 2);
-
-        let mut offset = 0usize;
-        let mut skipped = 0usize;
-        let mut written_total = 0usize;
-
-        while offset < frames {
-            let valid = (frames - offset).min(input_chunk);
-            input_buf.fill(0.0);
-
-            for i in 0..valid * ch {
-                let p = (offset * ch + i) * 2;
-                input_buf[i] =
-                    i16::from_le_bytes([self.bytes[p], self.bytes[p + 1]]) as f32 / 32768.0;
-            }
-
-            let input = InterleavedSlice::new(&input_buf, ch, input_chunk)?;
-            let mut output = InterleavedSlice::new_mut(&mut output_buf, ch, output_max)?;
-            let indexing = Indexing::new().partial_len(valid);
-
-            let (_, written) =
-                resampler.process_into_buffer(&input, &mut output, Some(&indexing))?;
-
-            let mut start = 0usize;
-
-            if skipped < delay {
-                let n = (delay - skipped).min(written);
-                skipped += n;
-                start += n;
-            }
-
-            let remaining = expected_frames.saturating_sub(written_total);
-            let count = (written - start).min(remaining);
-
-            for sample in &output_buf[start * ch..(start + count) * ch] {
-                let sample = (sample * 32768.0).round().clamp(-32768.0, 32767.0) as i16;
-                bytes.extend_from_slice(&sample.to_le_bytes());
-            }
-
-            written_total += count;
-            offset += valid;
-        }
-
-        Ok(Self {
-            bytes,
-            rate,
-            channels: ch,
-        })
-    }
-
-    fn spectra(&self, ms: u32) -> Vec<Vec<f32>> {
-        let (ch, frames) = (self.channels(), self.rate() as usize * ms as usize / 1000);
-
+        let frames = (self.rate as usize * ms as usize / 1000).max(1);
         let fft = FftPlanner::new().plan_fft_forward(frames);
-
         let window: Vec<f32> = (0..frames)
             .map(|i| 0.5 - 0.5 * (2.0 * PI * i as f32 / frames as f32).cos())
             .collect();
 
         self.bytes
-            .par_chunks(self.chunk_size(ms))
+            .par_chunks(frames * ch * 2)
             .filter(|c| c.len() == frames * ch * 2)
             .map(|chunk| {
                 let mut buf = vec![Complex::new(0.0f32, 0.0); frames];
@@ -484,39 +422,14 @@ impl AudioData {
                 }
 
                 fft.process(&mut buf);
-
-                let bands = 32;
-                let half = frames / 2;
-
-                let mut mags: Vec<f32> = (0..bands)
-                    .map(|b| {
-                        let lo = (half as f32).powf(b as f32 / bands as f32) as usize;
-                        let hi = ((half as f32).powf((b + 1) as f32 / bands as f32) as usize)
-                            .max(lo + 1)
-                            .min(half);
-
-                        buf[lo..hi].iter().map(|c| c.norm()).sum::<f32>().ln_1p()
-                    })
-                    .collect();
-
-                let norm = mags.iter().map(|m| m * m).sum::<f32>().sqrt();
-
-                if norm > 0.0 {
-                    mags.iter_mut().for_each(|m| *m /= norm);
-                }
-
-                mags
+                spectrum_from_fft(&buf)
             })
             .collect()
     }
 
-    fn chunk_size(&self, ms: u32) -> usize {
-        ((self.rate() as usize * ms as usize / 1000) * self.channels() * 2).max(self.channels() * 2)
-    }
-
     fn render(&self, order: &[usize], ms: u32) -> Vec<i16> {
-        let ch = self.channels();
-        let tile = (self.rate() as usize * ms as usize / 1000).max(1);
+        let ch = self.channels;
+        let tile = (self.rate as usize * ms as usize / 1000).max(1);
         let fade = (tile / 4).max(1);
         let span = tile + 2 * fade;
         let src_frames = self.bytes.len() / (2 * ch);
@@ -578,33 +491,365 @@ impl AudioData {
             for (i, sample) in buffer.iter().enumerate() {
                 out[output_index + i] = sample.round().clamp(-32768.0, 32767.0) as i16;
             }
-
-            if output_index + buffer.len() >= total * ch {
-                break;
-            }
         }
 
         out
     }
+}
 
-    fn frames(&self) -> usize {
-        self.bytes.len() / (self.channels * 2)
+struct SpectrumBuilder {
+    tile_frames: usize,
+    channels: usize,
+    pending: Vec<i16>,
+    spectra: Vec<[f32; BANDS]>,
+    window: Vec<f32>,
+    fft: Arc<dyn rustfft::Fft<f32>>,
+}
+
+impl SpectrumBuilder {
+    fn new(rate: u32, channels: usize, ms: u32) -> anyhow::Result<Self> {
+        let tile_frames = (rate as usize * ms as usize / 1000).max(1);
+
+        if channels == 0 || tile_frames < 2 {
+            bail!("chunk size is too small for spectrum analysis");
+        }
+
+        let fft = FftPlanner::new().plan_fft_forward(tile_frames);
+        let window = (0..tile_frames)
+            .map(|i| 0.5 - 0.5 * (2.0 * PI * i as f32 / tile_frames as f32).cos())
+            .collect();
+
+        Ok(Self {
+            tile_frames,
+            channels,
+            pending: Vec::with_capacity(tile_frames),
+            spectra: Vec::new(),
+            window,
+            fft,
+        })
     }
 
-    fn truncated(&self, frames: usize) -> Self {
-        let mut out = self.clone();
-        out.bytes.truncate(frames * self.channels * 2);
-        out
+    fn push_interleaved_i16(&mut self, samples: &[i16]) {
+        for frame in samples.chunks_exact(self.channels) {
+            let mono = frame.iter().map(|&x| x as i32).sum::<i32>() / self.channels as i32;
+
+            self.push_mono(mono as i16);
+        }
+    }
+
+    fn push_interleaved_f32(&mut self, samples: &[f32]) {
+        for frame in samples.chunks_exact(self.channels) {
+            let mono = frame
+                .iter()
+                .map(|&x| (x * 32768.0).round().clamp(-32768.0, 32767.0) as i32)
+                .sum::<i32>()
+                / self.channels as i32;
+
+            self.push_mono(mono as i16);
+        }
+    }
+
+    fn push_mono(&mut self, sample: i16) {
+        self.pending.push(sample);
+
+        if self.pending.len() == self.tile_frames {
+            let mut buf: Vec<Complex<f32>> = self
+                .pending
+                .iter()
+                .zip(&self.window)
+                .map(|(&sample, &window)| {
+                    Complex::new(sample as f32 / i16::MAX as f32 * window, 0.0)
+                })
+                .collect();
+
+            self.fft.process(&mut buf);
+            self.spectra.push(spectrum_from_fft(&buf));
+            self.pending.clear();
+        }
+    }
+
+    fn finish(mut self, expected_frames: Option<usize>) -> Vec<[f32; BANDS]> {
+        if let Some(frames) = expected_frames {
+            self.spectra.truncate(frames / self.tile_frames);
+        }
+
+        self.spectra
     }
 }
 
-fn dot(a: &[f32], b: &[f32]) -> f32 {
+fn spectrum_from_fft(buf: &[Complex<f32>]) -> [f32; BANDS] {
+    let mut mags = [0.0f32; BANDS];
+    let half = buf.len() / 2;
+
+    for (b, mag) in mags.iter_mut().enumerate() {
+        let lo = (half as f32).powf(b as f32 / BANDS as f32) as usize;
+        let hi = ((half as f32).powf((b + 1) as f32 / BANDS as f32) as usize)
+            .max(lo + 1)
+            .min(half);
+
+        *mag = buf[lo..hi].iter().map(|c| c.norm()).sum::<f32>().ln_1p();
+    }
+
+    let norm = mags.iter().map(|m| m * m).sum::<f32>().sqrt();
+
+    if norm > 0.0 {
+        mags.iter_mut().for_each(|m| *m /= norm);
+    }
+
+    mags
+}
+
+fn decode_target_spectra(
+    data: Vec<u8>,
+    ext: Option<&str>,
+    output_rate: u32,
+    chunk_ms: u32,
+) -> anyhow::Result<TargetSpectra> {
+    let mss = MediaSourceStream::new(Box::new(Cursor::new(data)), Default::default());
+    let mut hint = Hint::new();
+
+    if let Some(ext) = ext {
+        hint.with_extension(ext);
+    }
+
+    let mut format = symphonia::default::get_probe().probe(
+        &hint,
+        mss,
+        FormatOptions::default(),
+        MetadataOptions::default(),
+    )?;
+
+    let track = format
+        .default_track(TrackType::Audio)
+        .context("no default target audio track found")?;
+
+    let track_id = track.id;
+
+    let params = match &track.codec_params {
+        Some(CodecParameters::Audio(p)) => p.clone(),
+        _ => bail!("no target audio codec params"),
+    };
+
+    let input_rate = params.sample_rate.unwrap_or(44100);
+    let channels = params.channels.as_ref().map_or(1, |c| c.count());
+    let output_rate = if output_rate == 0 {
+        input_rate
+    } else {
+        output_rate
+    };
+
+    if input_rate == 0 || output_rate == 0 || channels == 0 {
+        bail!("invalid target sample rate or channel count");
+    }
+
+    let mut decoder = symphonia::default::get_codecs()
+        .make_audio_decoder(&params, &AudioDecoderOptions::default())?;
+
+    let mut builder = SpectrumBuilder::new(output_rate, channels, chunk_ms)?;
+    let mut scratch = Vec::<i16>::new();
+    let mut total_input_frames = 0usize;
+
+    if input_rate == output_rate {
+        loop {
+            let packet = match format.next_packet() {
+                Ok(Some(p)) => p,
+                Ok(None) | Err(Error::ResetRequired) => break,
+                Err(e) => return Err(e.into()),
+            };
+
+            if packet.track_id != track_id {
+                continue;
+            }
+
+            match decoder.decode(&packet) {
+                Ok(decoded) => {
+                    scratch.clear();
+                    decoded.copy_to_vec_interleaved(&mut scratch);
+                    total_input_frames += scratch.len() / channels;
+                    builder.push_interleaved_i16(&scratch);
+                }
+                Err(Error::DecodeError(_)) | Err(Error::IoError(_)) => continue,
+                Err(e) => return Err(e.into()),
+            }
+        }
+
+        return Ok(TargetSpectra {
+            spectra: builder.finish(Some(total_input_frames)),
+            rate: output_rate,
+        });
+    }
+
+    let mut resampler = Fft::<f32>::new(
+        input_rate as usize,
+        output_rate as usize,
+        1024,
+        channels,
+        FixedSync::Input,
+    )?;
+
+    let input_frames = resampler.input_frames_next();
+    let output_max = resampler.output_frames_max();
+    let delay = resampler.output_delay();
+
+    let mut input_buf = vec![0.0f32; input_frames * channels];
+    let mut output_buf = vec![0.0f32; output_max * channels];
+    let mut pending = Vec::<f32>::new();
+    let mut pending_offset = 0usize;
+    let mut skipped = 0usize;
+    let mut emitted = 0usize;
+
+    loop {
+        let packet = match format.next_packet() {
+            Ok(Some(p)) => p,
+            Ok(None) | Err(Error::ResetRequired) => break,
+            Err(e) => return Err(e.into()),
+        };
+
+        if packet.track_id != track_id {
+            continue;
+        }
+
+        match decoder.decode(&packet) {
+            Ok(decoded) => {
+                scratch.clear();
+                decoded.copy_to_vec_interleaved(&mut scratch);
+
+                total_input_frames += scratch.len() / channels;
+                pending.extend(scratch.iter().map(|&sample| sample as f32 / 32768.0));
+
+                while pending.len() - pending_offset >= input_frames * channels {
+                    let end = pending_offset + input_frames * channels;
+                    input_buf.copy_from_slice(&pending[pending_offset..end]);
+                    pending_offset = end;
+
+                    let written = process_resample_chunk(
+                        &mut resampler,
+                        &input_buf,
+                        &mut output_buf,
+                        channels,
+                        input_frames,
+                        None,
+                        &mut builder,
+                        &mut skipped,
+                        &mut emitted,
+                        delay,
+                    )?;
+
+                    if written == 0 {
+                        break;
+                    }
+                }
+
+                if pending_offset > input_frames * channels * 4 {
+                    pending.drain(..pending_offset);
+                    pending_offset = 0;
+                }
+            }
+            Err(Error::DecodeError(_)) | Err(Error::IoError(_)) => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
+
+    let remaining_samples = pending.len().saturating_sub(pending_offset);
+    let remaining_frames = remaining_samples / channels;
+
+    if remaining_frames > 0 {
+        input_buf.fill(0.0);
+        let count = remaining_frames * channels;
+        input_buf[..count].copy_from_slice(&pending[pending_offset..pending_offset + count]);
+
+        process_resample_chunk(
+            &mut resampler,
+            &input_buf,
+            &mut output_buf,
+            channels,
+            input_frames,
+            Some(remaining_frames),
+            &mut builder,
+            &mut skipped,
+            &mut emitted,
+            delay,
+        )?;
+    }
+
+    let expected_frames =
+        (total_input_frames as u128 * output_rate as u128 / input_rate as u128) as usize;
+
+    while emitted < expected_frames {
+        input_buf.fill(0.0);
+
+        let written = process_resample_chunk(
+            &mut resampler,
+            &input_buf,
+            &mut output_buf,
+            channels,
+            input_frames,
+            Some(0),
+            &mut builder,
+            &mut skipped,
+            &mut emitted,
+            delay,
+        )?;
+
+        if written == 0 {
+            break;
+        }
+    }
+
+    Ok(TargetSpectra {
+        spectra: builder.finish(Some(expected_frames)),
+        rate: output_rate,
+    })
+}
+
+fn process_resample_chunk(
+    resampler: &mut Fft<f32>,
+    input_buf: &[f32],
+    output_buf: &mut [f32],
+    channels: usize,
+    input_frames: usize,
+    partial_len: Option<usize>,
+    builder: &mut SpectrumBuilder,
+    skipped: &mut usize,
+    emitted: &mut usize,
+    delay: usize,
+) -> anyhow::Result<usize> {
+    let input = InterleavedSlice::new(input_buf, channels, input_frames)?;
+    let output_frames = resampler.output_frames_next();
+    let mut output = InterleavedSlice::new_mut(
+        &mut output_buf[..output_frames * channels],
+        channels,
+        output_frames,
+    )?;
+
+    let indexing = partial_len.map(|n| Indexing::new().partial_len(n));
+    let (_, written) = resampler.process_into_buffer(&input, &mut output, indexing.as_ref())?;
+
+    let mut start = 0usize;
+
+    if *skipped < delay {
+        let count = (delay - *skipped).min(written);
+        *skipped += count;
+        start += count;
+    }
+
+    let count = written.saturating_sub(start);
+
+    if count > 0 {
+        builder.push_interleaved_f32(&output_buf[start * channels..(start + count) * channels]);
+        *emitted += count;
+    }
+
+    Ok(written)
+}
+
+fn dot(a: &[f32; BANDS], b: &[f32; BANDS]) -> f32 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
-fn center(a: &mut [Vec<f32>], b: &mut [Vec<f32>]) {
+fn center(a: &mut [[f32; BANDS]], b: &mut [[f32; BANDS]]) {
     let n = (a.len() + b.len()) as f32;
-    let mut mean = vec![0.0f32; a[0].len()];
+    let mut mean = [0.0f32; BANDS];
 
     for v in a.iter().chain(b.iter()) {
         for (m, x) in mean.iter_mut().zip(v) {

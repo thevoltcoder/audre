@@ -1,7 +1,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use clap::Parser;
-use rickify::{AudioData, Options, run};
+use rickify::{AudioData, Options, decode_target_spectra, run};
 use std::{
     fs::File,
     path::{Path, PathBuf},
@@ -39,30 +39,42 @@ fn save(out: &rickify::Output, path: &Path) -> anyhow::Result<()> {
         bits_per_sample: 16,
         sample_format: hound::SampleFormat::Int,
     };
+
     let mut w = hound::WavWriter::create(path, spec)?;
+
     for &s in &out.samples {
         w.write_sample(s)?;
     }
+
     w.finalize()?;
     Ok(())
 }
 
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    let (d1, d2) = {
-        let (r1, r2) = rayon::join(|| load(&cli.file), || load(&cli.target));
-        (r1?, r2?)
-    };
+
+    let d1 = load(&cli.file)?;
+    let target_ext = cli.target.extension().and_then(|e| e.to_str());
+
+    let target = decode_target_spectra(
+        std::fs::read(&cli.target)?,
+        target_ext,
+        d1.rate(),
+        cli.chunk,
+    )?;
+
     let out = run(
-        &d1,
-        &d2,
+        d1,
+        target,
         &Options {
             chunk: cli.chunk,
             max_iterations: cli.max_iterations,
             percent: cli.percent,
         },
     )?;
+
     save(&out, &cli.output)?;
+
     println!(
         "{:.1}% -> {:.1}% match after {} iterations, saved to {}",
         out.start,
@@ -70,5 +82,6 @@ fn main() -> anyhow::Result<()> {
         out.iterations,
         cli.output.display()
     );
+
     Ok(())
 }

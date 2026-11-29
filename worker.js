@@ -59,14 +59,20 @@ self.onmessage = async ({ data }) => {
                 data.percent
             );
 
-            const wav = toWav(result.samples, result.channels, result.rate);
+            const samples = result.samples;
+            const channels = result.channels;
+            const rate = result.rate;
+
             const stats = {
                 end: result.end,
                 iterations: result.iterations,
                 swap_count: result.swap_count,
                 too_short: result.too_short,
             };
-            result.free?.();
+
+            result.free();
+
+            const wav = toWav(samples, channels, rate);
 
             self.postMessage({ type: "done", wav, stats }, [wav]);
         }
