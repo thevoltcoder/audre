@@ -308,7 +308,7 @@
                 outputUrl = url;
 
                 $("stats").innerHTML = `
-                    <p>Accuracy: ${result.end}%</p>
+                    <p>Accuracy: ${Math.round(result.end * 100) / 100}%</p>
                     <p>Iterations: ${result.iterations}</p>
                     <p>Swaps: ${result.swap_count}</p>
                     ${result.too_short ? "<p>Warning: input file is shorter than target file</p>" : ""}
