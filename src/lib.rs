@@ -20,6 +20,7 @@ pub use wasm_bindgen_rayon::init_thread_pool;
 mod wasm_api {
     use super::*;
     use wasm_bindgen::prelude::*;
+    use web_sys::js_sys;
 
     #[wasm_bindgen]
     pub fn version() -> String {
@@ -102,6 +103,7 @@ mod wasm_api {
         max_iterations: u64,
         percent: f32,
         use_gpu: bool,
+        progress: Option<js_sys::Function>,
     ) -> Result<RickifyOutput, JsError> {
         console_error_panic_hook::set_once();
 
@@ -117,6 +119,16 @@ mod wasm_api {
             return Err(JsError::new("invalid target sample rate"));
         }
 
+        let mut cb = |p: Progress| {
+            if let Some(f) = &progress {
+                let _ = f.call2(
+                    &JsValue::NULL,
+                    &JsValue::from_f64(p.iterations as f64),
+                    &JsValue::from_f64(p.accuracy as f64),
+                );
+            }
+        };
+
         let o = run(
             d1,
             target_data,
@@ -126,6 +138,7 @@ mod wasm_api {
                 percent,
                 use_gpu,
             },
+            Some(&mut cb),
         )
         .await
         .map_err(|e| JsError::new(&format!("{e:#}")))?;
@@ -191,18 +204,25 @@ pub struct TargetSpectra {
     pub rate: u32,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Progress {
+    pub iterations: u64,
+    pub accuracy: f32,
+}
+
 mod gpu;
 
 pub async fn run(
     source: AudioData,
     target: TargetSpectra,
     opts: &Options,
+    on_progress: Option<&mut dyn FnMut(Progress)>,
 ) -> anyhow::Result<Output> {
     #[cfg(feature = "gpu")]
     if opts.use_gpu {
-        return gpu::run(source, target, opts).await;
+        return gpu::run(source, target, opts, on_progress).await;
     }
-    run_cpu(source, target, opts)
+    run_cpu(source, target, opts, on_progress)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -210,11 +230,17 @@ pub fn run_blocking(
     source: AudioData,
     target: TargetSpectra,
     opts: &Options,
+    on_progress: Option<&mut dyn FnMut(Progress)>,
 ) -> anyhow::Result<Output> {
-    pollster::block_on(run(source, target, opts))
+    pollster::block_on(run(source, target, opts, on_progress))
 }
 
-fn run_cpu(mut source: AudioData, target: TargetSpectra, opts: &Options) -> anyhow::Result<Output> {
+fn run_cpu(
+    mut source: AudioData,
+    target: TargetSpectra,
+    opts: &Options,
+    mut on_progress: Option<&mut dyn FnMut(Progress)>,
+) -> anyhow::Result<Output> {
     if source.rate() == 0 || source.channels() == 0 {
         bail!("invalid source audio format");
     }
@@ -302,6 +328,13 @@ fn run_cpu(mut source: AudioData, target: TargetSpectra, opts: &Options) -> anyh
 
         iterations += count as u64;
         gain += round_gain;
+
+        if let Some(cb) = on_progress.as_deref_mut() {
+            cb(Progress {
+                iterations,
+                accuracy: start + gain / n as f32 * 100.0,
+            });
+        }
 
         if round_gain <= 1e-6 {
             break;

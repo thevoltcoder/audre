@@ -68,7 +68,8 @@ self.onmessage = async ({ data }) => {
                 data.chunk,
                 data.maxIterations,
                 data.percent,
-                useGpu
+                useGpu,
+                (iterations, accuracy) => self.postMessage({ type: "progress", iterations, accuracy })
             );
 
             const samples = result.samples;

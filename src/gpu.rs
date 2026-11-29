@@ -218,6 +218,7 @@ pub async fn run(
     mut source: AudioData,
     target: TargetSpectra,
     opts: &Options,
+    mut on_progress: Option<&mut dyn FnMut(Progress)>,
 ) -> anyhow::Result<Output> {
     if source.rate() == 0 || source.channels() == 0 {
         bail!("invalid source audio format");
@@ -510,6 +511,13 @@ pub async fn run(
         let high = u32::from_le_bytes(bytes[8..12].try_into()?);
 
         iterations = ((high as u64) << 32) | low as u64;
+
+        if let Some(cb) = on_progress.as_deref_mut() {
+            cb(Progress {
+                iterations,
+                accuracy: start + current_gain / n as f32 * 100.0,
+            });
+        }
 
         if current_gain - previous_gain <= 0.000001 {
             break;

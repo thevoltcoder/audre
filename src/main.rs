@@ -1,9 +1,10 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use clap::Parser;
-use rickify::{AudioData, Options, decode_target_spectra, run_blocking};
+use rickify::{AudioData, Options, Progress, decode_target_spectra, run_blocking};
 use std::{
     fs::File,
+    io::{Write, stderr},
     path::{Path, PathBuf},
 };
 
@@ -25,6 +26,8 @@ struct Cli {
     max_iterations: u64,
     #[arg(short, long, default_value_t = 100.0, help = "The target percentage")]
     percent: f32,
+    #[arg(short, long, help = "Don't show progress")]
+    quiet: bool,
 }
 
 fn load(path: &Path) -> anyhow::Result<AudioData> {
@@ -63,6 +66,25 @@ fn main() -> anyhow::Result<()> {
         cli.chunk,
     )?;
 
+    let quiet = cli.quiet;
+    let mut shown = false;
+
+    let mut on_progress = |p: Progress| {
+        if quiet {
+            return;
+        }
+
+        shown = true;
+
+        let mut err = stderr().lock();
+        let _ = write!(
+            err,
+            "\r{:.2}% match  ({} iterations)",
+            p.accuracy, p.iterations
+        );
+        let _ = err.flush();
+    };
+
     let out = run_blocking(
         d1,
         target,
@@ -72,7 +94,12 @@ fn main() -> anyhow::Result<()> {
             percent: cli.percent,
             use_gpu: cfg!(feature = "gpu"),
         },
+        Some(&mut on_progress),
     )?;
+
+    if shown {
+        eprintln!();
+    }
 
     save(&out, &cli.output)?;
 

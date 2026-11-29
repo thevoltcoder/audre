@@ -218,7 +218,9 @@
                     ? "Ready."
                     : "Ready. Warning: GPU acceleration is unavailable. Processing will be slower on larger files using the CPU.";
                 update();
-            } else if (data.type === "done") {
+            } else if (data.type === "progress") {
+                $("output").textContent = `Processing... ${Math.round(data.accuracy * 100) / 100}% match, ${data.iterations} iterations`;
+            }else if (data.type === "done") {
                 const url = URL.createObjectURL(new Blob([data.wav], { type: "audio/wav" }));
 
                 const audio = document.createElement("audio");
@@ -256,7 +258,7 @@
 
         $("run").onclick = async () => {
             $("run").disabled = true;
-            $("output").textContent = "Processing...";
+            $("output").textContent = "Processing... 0%";
             $("stats").replaceChildren();
 
             try {
