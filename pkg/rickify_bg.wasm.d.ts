@@ -14,6 +14,7 @@ export const rickifyoutput_start: (a: number) => number;
 export const rickifyoutput_swap_count: (a: number) => number;
 export const rickifyoutput_swaps: (a: number, b: number) => void;
 export const rickifyoutput_too_short: (a: number) => number;
+export const version: (a: number) => void;
 export const wbg_rayon_poolbuilder_build: (a: number) => void;
 export const wbg_rayon_poolbuilder_mainJS: (a: number) => any;
 export const wbg_rayon_poolbuilder_numThreads: (a: number) => number;

@@ -177,18 +177,19 @@
     </main>
 
     <footer>
-        <a href="tpl.html">Third party licenses</a>
+        <span id="version"></span> &middot; <a href="tpl.html">Third party licenses</a>
     </footer>
 
     <script type="module">
-        import init, { rickify, initThreadPool } from "./pkg/rickify.js";
-
         const $ = id => document.getElementById(id);
+        const THREADS = Math.max(1, Math.floor((navigator.hardwareConcurrency || 4) / 2));
+
         let file = null;
         let target = null;
         let ready = false;
-        let wasm = null;
         let outputUrl = null;
+
+        const worker = new Worker("./worker.js", { type: "module" });
 
         $("selectFile").onclick = () => $("file").click();
         $("selectTarget").onclick = () => $("target").click();
@@ -209,23 +210,47 @@
             update();
         };
 
-        async function initialize() {
-            try {
-                if (!crossOriginIsolated)
-                    throw new Error("Cross-origin isolation is not enabled.");
-
-                wasm = await init();
-
-                await initThreadPool(navigator.hardwareConcurrency || 4);
-
+        worker.onmessage = ({ data }) => {
+            if (data.type === "ready") {
                 ready = true;
+                $("version").textContent = `v${data.version}`;
                 $("output").textContent = "Ready.";
                 update();
-            } catch (e) {
-                console.error(e);
-                $("output").textContent = e.stack || String(e);
+            } else if (data.type === "done") {
+                const url = URL.createObjectURL(new Blob([data.wav], { type: "audio/wav" }));
+
+                const audio = document.createElement("audio");
+                audio.controls = true;
+                audio.src = url;
+                audio.style.width = "100%";
+                $("output").replaceChildren(audio);
+
+                if (outputUrl)
+                    URL.revokeObjectURL(outputUrl);
+
+                outputUrl = url;
+
+                const s = data.stats;
+                $("stats").innerHTML = `
+                    <p>Accuracy: ${Math.round(s.end * 100) / 100}%</p>
+                    <p>Iterations: ${s.iterations}</p>
+                    <p>Swaps: ${s.swap_count}</p>
+                    ${s.too_short ? "<p>Warning: input file is shorter than target file</p>" : ""}
+                `;
+                update();
+            } else if (data.type === "error") {
+                console.error(data.error);
+                $("output").textContent = data.error;
+                update();
             }
-        }
+        };
+
+        worker.onerror = e => {
+            $("output").textContent = e.message || "Worker failed to load.";
+        };
+
+        $("output").textContent = "Initializing...";
+        worker.postMessage({ type: "init", threads: THREADS });
 
         $("run").onclick = async () => {
             $("run").disabled = true;
@@ -251,77 +276,23 @@
                     target.arrayBuffer()
                 ]);
 
-                const result = rickify(
-                    new Uint8Array(f),
-                    new Uint8Array(t),
-                    file.name.split(".").pop(),
-                    target.name.split(".").pop(),
+                worker.postMessage({
+                    type: "run",
+                    threads: THREADS,
+                    file: f,
+                    target: t,
+                    fileExt: file.name.split(".").pop(),
+                    targetExt: target.name.split(".").pop(),
                     chunk,
                     maxIterations,
                     percent
-                );
-
-                window.rickifyResult = result;
-
-                const samples = result.samples;
-                const channels = result.channels;
-                const rate = result.rate;
-                const dataSize = samples.length * 2;
-                const buffer = new ArrayBuffer(44 + dataSize);
-                const view = new DataView(buffer);
-
-                const write = (offset, value) => {
-                    for (let i = 0; i < value.length; i++)
-                        view.setUint8(offset + i, value.charCodeAt(i));
-                };
-
-                write(0, "RIFF");
-                view.setUint32(4, 36 + dataSize, true);
-                write(8, "WAVE");
-                write(12, "fmt ");
-                view.setUint32(16, 16, true);
-                view.setUint16(20, 1, true);
-                view.setUint16(22, channels, true);
-                view.setUint32(24, rate, true);
-                view.setUint32(28, rate * channels * 2, true);
-                view.setUint16(32, channels * 2, true);
-                view.setUint16(34, 16, true);
-                write(36, "data");
-                view.setUint32(40, dataSize, true);
-
-                for (let i = 0; i < samples.length; i++)
-                    view.setInt16(44 + i * 2, samples[i], true);
-
-                const blob = new Blob([buffer], { type: "audio/wav" });
-                const url = URL.createObjectURL(blob);
-
-                const audio = document.createElement("audio");
-                audio.controls = true;
-                audio.src = url;
-                audio.style.width = "100%";
-
-                $("output").replaceChildren(audio);
-
-                if (outputUrl)
-                    URL.revokeObjectURL(outputUrl);
-
-                outputUrl = url;
-
-                $("stats").innerHTML = `
-                    <p>Accuracy: ${Math.round(result.end * 100) / 100}%</p>
-                    <p>Iterations: ${result.iterations}</p>
-                    <p>Swaps: ${result.swap_count}</p>
-                    ${result.too_short ? "<p>Warning: input file is shorter than target file</p>" : ""}
-                `;
+                }, [f, t]);
             } catch (e) {
                 console.error(e);
                 $("output").textContent = e.stack || String(e);
-            } finally {
                 update();
             }
         };
-
-        initialize();
     </script>
 </body>
 </html>

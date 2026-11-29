@@ -21,6 +21,8 @@ export function initThreadPool(num_threads: number): Promise<any>;
 
 export function rickify(file: Uint8Array | number[], target: Uint8Array | number[], file_ext: string | null | undefined, target_ext: string | null | undefined, chunk: number, max_iterations: bigint, percent: number): RickifyOutput;
 
+export function version(): string;
+
 export class wbg_rayon_PoolBuilder {
     private constructor();
     free(): void;
@@ -50,6 +52,7 @@ export interface InitOutput {
     readonly rickifyoutput_swap_count: (a: number) => number;
     readonly rickifyoutput_swaps: (a: number, b: number) => void;
     readonly rickifyoutput_too_short: (a: number) => number;
+    readonly version: (a: number) => void;
     readonly wbg_rayon_poolbuilder_build: (a: number) => void;
     readonly wbg_rayon_poolbuilder_mainJS: (a: number) => any;
     readonly wbg_rayon_poolbuilder_numThreads: (a: number) => number;

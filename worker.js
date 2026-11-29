@@ -1,0 +1,76 @@
+import init, { rickify, initThreadPool, version } from "./pkg/rickify.js";
+
+let ready = null;
+
+function setup(threads) {
+    ready ??= (async () => {
+        if (!self.crossOriginIsolated)
+            throw new Error("Cross-origin isolation is not enabled.");
+        await init();
+        await initThreadPool(threads);
+    })();
+    return ready;
+}
+
+function toWav(samples, channels, rate) {
+    const dataSize = samples.length * 2;
+    const buffer = new ArrayBuffer(44 + dataSize);
+    const view = new DataView(buffer);
+    const write = (offset, str) => {
+        for (let i = 0; i < str.length; i++)
+            view.setUint8(offset + i, str.charCodeAt(i));
+    };
+
+    write(0, "RIFF");
+    view.setUint32(4, 36 + dataSize, true);
+    write(8, "WAVE");
+    write(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, channels, true);
+    view.setUint32(24, rate, true);
+    view.setUint32(28, rate * channels * 2, true);
+    view.setUint16(32, channels * 2, true);
+    view.setUint16(34, 16, true);
+    write(36, "data");
+    view.setUint32(40, dataSize, true);
+
+    for (let i = 0; i < samples.length; i++)
+        view.setInt16(44 + i * 2, samples[i], true);
+
+    return buffer;
+}
+
+self.onmessage = async ({ data }) => {
+    try {
+        if (data.type === "init") {
+            await setup(data.threads);
+            self.postMessage({ type: "ready", version: version() });
+        } else if (data.type === "run") {
+            await setup(data.threads);
+
+            const result = rickify(
+                new Uint8Array(data.file),
+                new Uint8Array(data.target),
+                data.fileExt,
+                data.targetExt,
+                data.chunk,
+                data.maxIterations,
+                data.percent
+            );
+
+            const wav = toWav(result.samples, result.channels, result.rate);
+            const stats = {
+                end: result.end,
+                iterations: result.iterations,
+                swap_count: result.swap_count,
+                too_short: result.too_short,
+            };
+            result.free?.();
+
+            self.postMessage({ type: "done", wav, stats }, [wav]);
+        }
+    } catch (e) {
+        self.postMessage({ type: "error", error: e.stack || String(e) });
+    }
+};
