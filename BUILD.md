@@ -71,5 +71,5 @@
 2. Generate the license file:
 
    ```sh
-   cargo about generate --config .about/about.toml .about/about.hbs > license.html
+   cargo about generate --config .about/about.toml .about/about.hbs > tpl.html
    ```
