@@ -109,6 +109,13 @@ export class RickifyOutput {
             wasm.__wbindgen_add_to_stack_pointer(16);
         }
     }
+    /**
+     * @returns {boolean}
+     */
+    get too_short() {
+        const ret = wasm.rickifyoutput_too_short(this.__wbg_ptr);
+        return ret !== 0;
+    }
 }
 if (Symbol.dispose) RickifyOutput.prototype[Symbol.dispose] = RickifyOutput.prototype.free;
 

@@ -14,6 +14,7 @@ export class RickifyOutput {
     readonly start: number;
     readonly swap_count: number;
     readonly swaps: Uint32Array;
+    readonly too_short: boolean;
 }
 
 export function initThreadPool(num_threads: number): Promise<any>;
@@ -48,6 +49,7 @@ export interface InitOutput {
     readonly rickifyoutput_start: (a: number) => number;
     readonly rickifyoutput_swap_count: (a: number) => number;
     readonly rickifyoutput_swaps: (a: number, b: number) => void;
+    readonly rickifyoutput_too_short: (a: number) => number;
     readonly wbg_rayon_poolbuilder_build: (a: number) => void;
     readonly wbg_rayon_poolbuilder_mainJS: (a: number) => any;
     readonly wbg_rayon_poolbuilder_numThreads: (a: number) => number;

@@ -1,39 +1,184 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>rickify</title>
+    <style>
+        :root {
+            color-scheme: light dark;
+            --bg: #fff;
+            --fg: #111;
+            --muted: #666;
+            --line: #ccc;
+        }
+
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #111;
+                --fg: #eee;
+                --muted: #999;
+                --line: #3a3a3a;
+            }
+        }
+
+        * { box-sizing: border-box; }
+
+        html { background: var(--bg); color: var(--fg); }
+
+        body {
+            max-width: 34rem;
+            margin: 0 auto;
+            padding: 3rem 1.25rem 2rem;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+        }
+
+        main { flex: 1; }
+
+        h1 {
+            margin: 0 0 2rem;
+            font: 600 1.25rem ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        }
+
+        h3 {
+            margin: 2rem 0 0.5rem;
+            font-size: 1rem;
+            font-weight: 600;
+        }
+
+        .row {
+            display: grid;
+            grid-template-columns: 9rem 1fr;
+            align-items: center;
+            gap: 0.5rem 1rem;
+            padding: 0.5rem 0;
+            border-top: 1px solid var(--line);
+        }
+
+        .row:last-of-type { border-bottom: 1px solid var(--line); }
+
+        .row > span, .row label { color: var(--muted); }
+
+        .row .value {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            min-width: 0;
+        }
+
+        .row .value span {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            min-width: 0;
+        }
+
+        button, input[type="number"] {
+            font: inherit;
+            color: var(--fg);
+            background: var(--bg);
+            border: 1px solid var(--fg);
+            border-radius: 2px;
+            padding: 0.25rem 0.6rem;
+        }
+
+        button { cursor: pointer; flex-shrink: 0; }
+        button:hover:not(:disabled) { background: var(--fg); color: var(--bg); }
+        button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+        input[type="number"] {
+            width: 8rem;
+            border-color: var(--line);
+            font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+            font-size: 0.9rem;
+        }
+
+        input[type="number"]:focus { border-color: var(--fg); outline: none; }
+        button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+
+        #run {
+            margin-top: 1.5rem;
+            padding: 0.4rem 1rem;
+            background: var(--fg);
+            color: var(--bg);
+        }
+
+        #run:hover:not(:disabled) { opacity: 0.85; background: var(--fg); color: var(--bg); }
+
+        #output { color: var(--muted); word-break: break-word; }
+        #output audio { display: block; }
+
+        #stats {
+            margin-top: 0.75rem;
+            font: 0.9rem ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        }
+
+        #stats p { margin: 0.1rem 0; }
+
+        footer {
+            margin-top: 3rem;
+            font-size: 0.875rem;
+            color: var(--muted);
+        }
+
+        footer a { color: inherit; }
+    </style>
 </head>
 <body>
-    <h2><a href="license.html">Third Party Licenses</a></h2>
-    <input type="file" id="file" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,.wma,.aiff,.aif,audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/flac,audio/x-flac,audio/x-ms-wma,audio/aiff,audio/x-aiff" hidden>
-    <input type="file" id="target" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,.wma,.aiff,.aif,audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/flac,audio/x-flac,audio/x-ms-wma,audio/aiff,audio/x-aiff" hidden>
+    <main>
+        <h1>rickify</h1>
 
-    <button id="selectFile">Select File</button>
-    <span id="fileName">No file selected</span>
-    <br><br>
-    <button id="selectTarget">Select Target</button>
-    <span id="targetName">No target selected</span>
-    <br><br>
+        <input type="file" id="file" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,.wma,.aiff,.aif,audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/flac,audio/x-flac,audio/x-ms-wma,audio/aiff,audio/x-aiff" hidden>
+        <input type="file" id="target" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,.wma,.aiff,.aif,audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/flac,audio/x-flac,audio/x-ms-wma,audio/aiff,audio/x-aiff" hidden>
 
-    <label for="chunk">Chunk</label>
-    <input type="number" id="chunk" value="10" min="1" step="1">
-    <span>ms</span>
-    <br>
-    <label for="maxIterations">Max Iterations</label>
-    <input type="number" id="maxIterations" value="10000000" min="1" step="1">
-    <br>
-    <label for="percent">Percent</label>
-    <input type="number" id="percent" value="100" min="0" max="100" step="0.1">
-    <span>%</span>
-    <br><br>
+        <div class="row">
+            <span>File</span>
+            <div class="value">
+                <button id="selectFile">Select</button>
+                <span id="fileName">No file selected</span>
+            </div>
+        </div>
+        <div class="row">
+            <span>Target</span>
+            <div class="value">
+                <button id="selectTarget">Select</button>
+                <span id="targetName">No target selected</span>
+            </div>
+        </div>
+        <div class="row">
+            <label for="chunk">Chunk</label>
+            <div class="value">
+                <input type="number" id="chunk" value="10" min="1" step="1">
+                <span>ms</span>
+            </div>
+        </div>
+        <div class="row">
+            <label for="maxIterations">Max iterations</label>
+            <div class="value">
+                <input type="number" id="maxIterations" value="10000000" min="1" step="1">
+            </div>
+        </div>
+        <div class="row">
+            <label for="percent">Max percent</label>
+            <div class="value">
+                <input type="number" id="percent" value="100" min="0" max="100" step="0.1">
+                <span>%</span>
+            </div>
+        </div>
 
-    <button id="run" disabled>Run Rickify</button>
-    <br><br>
+        <button id="run" disabled>Run Rickify</button>
 
-    <h3>Audio Output</h3>
-    <div id="output">No output yet.</div>
-    <div id="stats"></div>
+        <h3>Output</h3>
+        <div id="output">No output yet.</div>
+        <div id="stats"></div>
+    </main>
+
+    <footer>
+        <a href="license.html">Third party licenses</a>
+    </footer>
 
     <script type="module">
         import init, { rickify, initThreadPool } from "./pkg/rickify.js";
@@ -71,12 +216,6 @@
 
                 wasm = await init();
 
-                console.log({
-                    memory: wasm.memory,
-                    memoryBytes: wasm.memory?.buffer.byteLength,
-                    shared: wasm.memory?.buffer instanceof SharedArrayBuffer
-                });
-
                 await initThreadPool(navigator.hardwareConcurrency || 4);
 
                 ready = true;
@@ -112,12 +251,6 @@
                     target.arrayBuffer()
                 ]);
 
-                console.log("Before:", {
-                    memory: wasm.memory.buffer.byteLength,
-                    input: f.byteLength,
-                    target: t.byteLength
-                });
-
                 const result = rickify(
                     new Uint8Array(f),
                     new Uint8Array(t),
@@ -127,11 +260,6 @@
                     maxIterations,
                     percent
                 );
-
-                console.log("After:", {
-                    memory: wasm.memory.buffer.byteLength,
-                    samples: result.samples.length
-                });
 
                 window.rickifyResult = result;
 
@@ -183,6 +311,7 @@
                     <p>Accuracy: ${result.end}%</p>
                     <p>Iterations: ${result.iterations}</p>
                     <p>Swaps: ${result.swap_count}</p>
+                    ${result.too_short ? "<p>Warning: input file is shorter than target file</p>" : ""}
                 `;
             } catch (e) {
                 console.error(e);

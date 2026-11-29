@@ -1,4 +1,4 @@
-use anyhow::{Context, anyhow, bail};
+use anyhow::{Context, bail};
 use audioadapter_buffers::direct::InterleavedSlice;
 use rand::RngExt;
 use rand::seq::SliceRandom;
@@ -32,6 +32,7 @@ mod wasm_api {
         iterations: u64,
         order: Vec<u32>,
         swaps: Vec<u32>,
+        too_short: bool,
     }
 
     #[wasm_bindgen]
@@ -79,6 +80,11 @@ mod wasm_api {
         #[wasm_bindgen(getter)]
         pub fn swap_count(&self) -> usize {
             self.swaps.len() / 2
+        }
+
+        #[wasm_bindgen(getter)]
+        pub fn too_short(&self) -> bool {
+            self.too_short
         }
     }
 
@@ -129,6 +135,7 @@ mod wasm_api {
             iterations: o.iterations,
             order,
             swaps,
+            too_short: o.too_short,
         })
     }
 }
@@ -162,6 +169,7 @@ pub struct Output {
     pub iterations: u64,
     pub order: Vec<usize>,
     pub swaps: Vec<(usize, usize)>,
+    pub too_short: bool,
 }
 
 pub fn run(d1: &AudioData, target: &AudioData, opts: &Options) -> anyhow::Result<Output> {
@@ -173,8 +181,17 @@ pub fn run(d1: &AudioData, target: &AudioData, opts: &Options) -> anyhow::Result
         target
     };
 
+    let trimmed;
+    let d1 = if d1.frames() > d2.frames() {
+        trimmed = d1.truncated(d2.frames());
+        &trimmed
+    } else {
+        d1
+    };
+
     let (mut s1, mut s2) = rayon::join(|| d1.spectra(opts.chunk), || d2.spectra(opts.chunk));
     let n = s1.len().min(s2.len());
+    let too_short = s1.len() < s2.len();
 
     if n < 2 {
         bail!("need at least two full chunks in both files");
@@ -264,6 +281,7 @@ pub fn run(d1: &AudioData, target: &AudioData, opts: &Options) -> anyhow::Result
         iterations: ct,
         order,
         swaps,
+        too_short,
     })
 }
 
@@ -301,7 +319,7 @@ impl AudioData {
 
         let params = match &track.codec_params {
             Some(CodecParameters::Audio(p)) => p.clone(),
-            _ => return Err(anyhow!("no audio codec params")),
+            _ => bail!("no audio codec params"),
         };
 
         let mut decoder = symphonia::default::get_codecs()
@@ -561,6 +579,16 @@ impl AudioData {
             }
         }
 
+        out
+    }
+
+    fn frames(&self) -> usize {
+        self.bytes.len() / (self.channels * 2)
+    }
+
+    fn truncated(&self, frames: usize) -> Self {
+        let mut out = self.clone();
+        out.bytes.truncate(frames * self.channels * 2);
         out
     }
 }
