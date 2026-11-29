@@ -19,7 +19,7 @@ export class RickifyOutput {
 
 export function initThreadPool(num_threads: number): Promise<any>;
 
-export function rickify(file: Uint8Array | number[], target: Uint8Array | number[], file_ext: string | null | undefined, target_ext: string | null | undefined, chunk: number, max_iterations: bigint, percent: number): RickifyOutput;
+export function rickify(file: Uint8Array | number[], target: Uint8Array | number[], file_ext: string | null | undefined, target_ext: string | null | undefined, chunk: number, max_iterations: bigint, percent: number, use_gpu: boolean): Promise<RickifyOutput>;
 
 export function version(): string;
 
@@ -41,7 +41,7 @@ export interface InitOutput {
     readonly __wbg_rickifyoutput_free: (a: number, b: number) => void;
     readonly __wbg_wbg_rayon_poolbuilder_free: (a: number, b: number) => void;
     readonly initThreadPool: (a: number) => any;
-    readonly rickify: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: bigint, l: number) => void;
+    readonly rickify: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: bigint, k: number, l: number) => any;
     readonly rickifyoutput_channels: (a: number) => number;
     readonly rickifyoutput_end: (a: number) => number;
     readonly rickifyoutput_iterations: (a: number) => number;
@@ -58,15 +58,23 @@ export interface InitOutput {
     readonly wbg_rayon_poolbuilder_numThreads: (a: number) => number;
     readonly wbg_rayon_poolbuilder_receiver: (a: number) => number;
     readonly wbg_rayon_start_worker: (a: number) => void;
+    readonly __wasm_bindgen_func_elem_5106: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_5109: (a: number, b: number, c: any, d: any) => void;
+    readonly __wasm_bindgen_func_elem_795: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_795_23: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_795_24: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_5108: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_797: (a: number, b: number, c: any) => void;
     readonly memory: WebAssembly.Memory;
-    readonly __wbindgen_export: (a: number, b: number, c: number) => void;
-    readonly __wbindgen_export2: (a: number) => void;
-    readonly __wbindgen_export3: () => number;
+    readonly __wbindgen_export: (a: number, b: number) => number;
+    readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbindgen_export3: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_export4: (a: number) => void;
+    readonly __wbindgen_export5: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
-    readonly __wbindgen_export4: (a: number, b: number) => number;
-    readonly __wbindgen_export5: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbindgen_export6: (a: number, b: number) => void;
     readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
-    readonly __wbindgen_export6: (a: number) => void;
+    readonly __wbindgen_export7: (a: number) => void;
     readonly __wbindgen_thread_destroy: (a?: number, b?: number, c?: number) => void;
     readonly __wbindgen_start: (a: number) => void;
 }

@@ -1,6 +1,5 @@
 use anyhow::{Context, bail};
 use audioadapter_buffers::direct::InterleavedSlice;
-use rand::RngExt;
 use rand::seq::SliceRandom;
 use rayon::prelude::*;
 use rubato::{Fft, FixedSync, Indexing, Resampler};
@@ -94,7 +93,7 @@ mod wasm_api {
     }
 
     #[wasm_bindgen]
-    pub fn rickify(
+    pub async fn rickify(
         file: Vec<u8>,
         target: Vec<u8>,
         file_ext: Option<String>,
@@ -102,6 +101,7 @@ mod wasm_api {
         chunk: u32,
         max_iterations: u64,
         percent: f32,
+        use_gpu: bool,
     ) -> Result<RickifyOutput, JsError> {
         console_error_panic_hook::set_once();
 
@@ -113,11 +113,9 @@ mod wasm_api {
         let d1 = r1.map_err(|e| JsError::new(&format!("{e:#}")))?;
         let target_data = r2.map_err(|e| JsError::new(&format!("{e:#}")))?;
 
-        let target_data = if target_data.rate == 0 {
+        if target_data.rate == 0 {
             return Err(JsError::new("invalid target sample rate"));
-        } else {
-            target_data
-        };
+        }
 
         let o = run(
             d1,
@@ -126,8 +124,10 @@ mod wasm_api {
                 chunk,
                 max_iterations,
                 percent,
+                use_gpu,
             },
         )
+        .await
         .map_err(|e| JsError::new(&format!("{e:#}")))?;
 
         let swaps = o
@@ -152,7 +152,6 @@ mod wasm_api {
     }
 }
 
-const K: u64 = 500_000;
 const BANDS: usize = 32;
 
 #[derive(Clone, Debug)]
@@ -160,6 +159,7 @@ pub struct Options {
     pub chunk: u32,
     pub max_iterations: u64,
     pub percent: f32,
+    pub use_gpu: bool,
 }
 
 impl Default for Options {
@@ -168,6 +168,7 @@ impl Default for Options {
             chunk: 10,
             max_iterations: 10_000_000,
             percent: 100.0,
+            use_gpu: true,
         }
     }
 }
@@ -190,7 +191,30 @@ pub struct TargetSpectra {
     rate: u32,
 }
 
-pub fn run(mut source: AudioData, target: TargetSpectra, opts: &Options) -> anyhow::Result<Output> {
+mod gpu;
+
+pub async fn run(
+    source: AudioData,
+    target: TargetSpectra,
+    opts: &Options,
+) -> anyhow::Result<Output> {
+    if opts.use_gpu {
+        return gpu::run(source, target, opts).await;
+    }
+
+    run_cpu(source, target, opts)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn run_blocking(
+    source: AudioData,
+    target: TargetSpectra,
+    opts: &Options,
+) -> anyhow::Result<Output> {
+    pollster::block_on(run(source, target, opts))
+}
+
+fn run_cpu(mut source: AudioData, target: TargetSpectra, opts: &Options) -> anyhow::Result<Output> {
     if source.rate() == 0 || source.channels() == 0 {
         bail!("invalid source audio format");
     }
@@ -213,77 +237,73 @@ pub fn run(mut source: AudioData, target: TargetSpectra, opts: &Options) -> anyh
 
     center(&mut s1, &mut s2);
 
-    let start = (0..n).map(|k| dot(&s1[k], &s2[k])).sum::<f32>() / n as f32 * 100.0;
+    let start = (0..n).map(|i| dot(&s1[i], &s2[i])).sum::<f32>() / n as f32 * 100.0;
 
     let mut order: Vec<usize> = (0..n).collect();
-    let mut pos: Vec<usize> = (0..n).collect();
+    let mut cur: Vec<f32> = (0..n).map(|i| dot(&s1[i], &s2[i])).collect();
+    let mut positions: Vec<usize> = (0..n).collect();
     let mut rng = rand::rng();
     let mut gain = 0.0f32;
-    let mut ct = 0u64;
-    let mut swaps: Vec<(usize, usize)> = Vec::new();
-    let block = (n / rayon::current_num_threads()).max(2);
+    let mut iterations = 0u64;
+    let mut swaps = Vec::new();
+
     let target_gain = (opts.percent - start).max(0.0) / 100.0 * n as f32;
 
-    while ct < opts.max_iterations && gain < target_gain - 1e-6 {
-        pos.shuffle(&mut rng);
-        let remaining = target_gain - gain;
+    while iterations < opts.max_iterations && gain < target_gain - 1e-6 {
+        positions.shuffle(&mut rng);
 
-        let results: Vec<(Vec<usize>, f32, Vec<(usize, usize)>)> = pos
-            .par_chunks(block)
-            .map(|ps| {
-                let m = ps.len();
-                let budget = remaining * m as f32 / n as f32;
-                let mut o: Vec<usize> = ps.iter().map(|&p| order[p]).collect();
-                let mut cur: Vec<f32> = ps
-                    .iter()
-                    .zip(&o)
-                    .map(|(&p, &t)| dot(&s1[t], &s2[p]))
-                    .collect();
+        let count = (n / 2).min((opts.max_iterations - iterations) as usize);
 
-                let mut rng = rand::rng();
-                let mut g = 0.0f32;
-                let mut log: Vec<(usize, usize)> = Vec::new();
+        if count == 0 {
+            break;
+        }
 
-                if m >= 2 {
-                    for _ in 0..K {
-                        let i = rng.random_range(0..m);
-                        let mut j = rng.random_range(0..m - 1);
+        let pairs: Vec<(usize, usize)> = positions
+            .chunks_exact(2)
+            .take(count)
+            .map(|p| (p[0], p[1]))
+            .collect();
 
-                        if j >= i {
-                            j += 1;
-                        }
+        let results: Vec<_> = pairs
+            .par_iter()
+            .map(|&(i, j)| {
+                let oi = order[i];
+                let oj = order[j];
 
-                        let a = dot(&s1[o[j]], &s2[ps[i]]);
-                        let b = dot(&s1[o[i]], &s2[ps[j]]);
-                        let delta = a + b - cur[i] - cur[j];
+                let ni = dot(&s1[oj], &s2[i]);
+                let nj = dot(&s1[oi], &s2[j]);
 
-                        if delta > 0.0 && g + delta <= budget {
-                            o.swap(i, j);
-                            cur[i] = a;
-                            cur[j] = b;
-                            g += delta;
-                            log.push((ps[i], ps[j]));
-                        }
-                    }
-                }
-
-                (o, g, log)
+                (i, j, ni + nj - cur[i] - cur[j], oj, oi, ni, nj)
             })
             .collect();
 
-        let before = gain;
+        let round_gain: f32 = results.par_iter().map(|r| r.2.max(0.0)).sum();
 
-        for (ps, (o, g, log)) in pos.chunks(block).zip(results) {
-            for (&p, &t) in ps.iter().zip(&o) {
-                order[p] = t;
+        let mut updates = vec![None; n];
+
+        for (i, j, delta, oi, oj, ni, nj) in results {
+            if delta > 0.0 {
+                updates[i] = Some((oi, ni));
+                updates[j] = Some((oj, nj));
+                swaps.push((i, j));
             }
-
-            gain += g;
-            ct += K;
-            swaps.extend(log);
         }
 
-        if gain - before <= 0.0 {
+        order
+            .par_iter_mut()
+            .zip(cur.par_iter_mut())
+            .enumerate()
+            .for_each(|(i, (o, c))| {
+                if let Some((new_order, new_cur)) = updates[i] {
+                    *o = new_order;
+                    *c = new_cur;
+                }
+            });
+
+        iterations += count as u64;
+        gain += round_gain;
+
+        if round_gain <= 1e-6 {
             break;
         }
     }
@@ -294,7 +314,7 @@ pub fn run(mut source: AudioData, target: TargetSpectra, opts: &Options) -> anyh
         channels: source.channels() as u16,
         start,
         end: start + gain / n as f32 * 100.0,
-        iterations: ct,
+        iterations,
         order,
         swaps,
         too_short,

@@ -41,22 +41,34 @@ function toWav(samples, channels, rate) {
     return buffer;
 }
 
+async function hasGpu() {
+    try {
+        if (!navigator.gpu) return false;
+        return !!(await navigator.gpu.requestAdapter());
+    } catch {
+        return false;
+    }
+}
+
 self.onmessage = async ({ data }) => {
     try {
         if (data.type === "init") {
             await setup(data.threads);
-            self.postMessage({ type: "ready", version: version() });
+            const useGpu = await hasGpu();
+            self.postMessage({ type: "ready", version: version(), useGpu });
         } else if (data.type === "run") {
             await setup(data.threads);
 
-            const result = rickify(
+            const useGpu = await hasGpu();
+            const result = await rickify(
                 new Uint8Array(data.file),
                 new Uint8Array(data.target),
                 data.fileExt,
                 data.targetExt,
                 data.chunk,
                 data.maxIterations,
-                data.percent
+                data.percent,
+                useGpu
             );
 
             const samples = result.samples;
