@@ -121,10 +121,11 @@ mod wasm_api {
 
         let mut cb = |p: Progress| {
             if let Some(f) = &progress {
-                let _ = f.call2(
+                let _ = f.call3(
                     &JsValue::NULL,
                     &JsValue::from_f64(p.iterations as f64),
                     &JsValue::from_f64(p.accuracy as f64),
+                    &JsValue::from_f64(p.swap_ct as f64),
                 );
             }
         };
@@ -208,6 +209,7 @@ pub struct TargetSpectra {
 pub struct Progress {
     pub iterations: u64,
     pub accuracy: f32,
+    pub swap_ct: usize,
 }
 
 mod gpu;
@@ -333,6 +335,7 @@ fn run_cpu(
             cb(Progress {
                 iterations,
                 accuracy: start + gain / n as f32 * 100.0,
+                swap_ct: swaps.len(),
             });
         }
 

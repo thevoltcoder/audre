@@ -1,13 +1,12 @@
 {
   "name": "rickify",
   "type": "module",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "license": "MIT",
   "files": [
     "rickify_bg.wasm",
     "rickify.js",
-    "rickify.d.ts",
-    "snippets"
+    "rickify.d.ts"
   ],
   "main": "rickify.js",
   "types": "rickify.d.ts",

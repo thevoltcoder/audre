@@ -79,8 +79,8 @@ fn main() -> anyhow::Result<()> {
         let mut err = stderr().lock();
         let _ = write!(
             err,
-            "\r{:.2}% match  ({} iterations)",
-            p.accuracy, p.iterations
+            "\r{:.2}% match  ({} iterations, {} swaps)",
+            p.accuracy, p.iterations, p.swap_ct,
         );
         let _ = err.flush();
     };

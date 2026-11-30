@@ -500,6 +500,11 @@ pub async fn run(
         encoder.copy_buffer_to_buffer(&total_buf, 0, &staging_buf, 0, 4);
         encoder.copy_buffer_to_buffer(&counter_buf, 0, &staging_buf, 4, 8);
 
+        let want_swaps = on_progress.is_some();
+        if want_swaps {
+            encoder.copy_buffer_to_buffer(&order_buf, 0, &order_staging, 0, n as u64 * 4);
+        }
+
         queue.submit(Some(encoder.finish()));
 
         let previous_gain = current_gain;
@@ -512,11 +517,19 @@ pub async fn run(
 
         iterations = ((high as u64) << 32) | low as u64;
 
-        if let Some(cb) = on_progress.as_deref_mut() {
-            cb(Progress {
-                iterations,
-                accuracy: start + current_gain / n as f32 * 100.0,
-            });
+        if want_swaps {
+            let order_bytes = map_read(&device, &order_staging, n as u64 * 4).await?;
+            let order: Vec<usize> = order_bytes
+                .chunks_exact(4)
+                .map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize)
+                .collect();
+            if let Some(cb) = on_progress.as_deref_mut() {
+                cb(Progress {
+                    iterations,
+                    accuracy: start + current_gain / n as f32 * 100.0,
+                    swap_ct: permutation_swaps(&order).len(),
+                });
+            }
         }
 
         if current_gain - previous_gain <= 0.000001 {
