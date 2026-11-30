@@ -65,7 +65,7 @@
 1. Install `cargo-about`:
 
    ```sh
-   cargo install cargo-about
+   cargo install cargo-about --features cli
    ```
 
 2. Generate the license file:
