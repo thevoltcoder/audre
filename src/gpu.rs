@@ -1,7 +1,14 @@
 #![cfg(feature = "gpu")]
 
 use super::*;
+use std::collections::VecDeque;
 use wgpu::util::DeviceExt;
+
+const SLOTS: usize = 2;
+const MAX_ROUNDS: u32 = 512;
+const INITIAL_ROUNDS: u32 = 8;
+const WORK_PER_SUBMIT: u64 = 1 << 25;
+const ORDER_EVERY: u64 = 4;
 
 const SHADER: &str = r#"
 struct Params {
@@ -15,13 +22,15 @@ struct Params {
     p2: u32,
 };
 
-@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(0) var<storage, read> params: array<Params>;
 @group(0) @binding(1) var<storage, read> spec: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> order: array<u32>;
 @group(0) @binding(3) var<storage, read_write> gains: array<f32>;
 @group(0) @binding(4) var<storage, read_write> total: array<f32>;
 @group(0) @binding(5) var<storage, read_write> score: array<f32>;
-@group(0) @binding(6) var<storage, read_write> counter: array<atomic<u32>>;
+@group(0) @binding(6) var<storage, read_write> cursor: array<u32>;
+
+var<workgroup> partial: array<f32, 256>;
 
 fn mulmod(a: u32, b: u32, n: u32) -> u32 {
     var r = 0u;
@@ -44,9 +53,9 @@ fn mulmod(a: u32, b: u32, n: u32) -> u32 {
     return r;
 }
 
-fn dotv(t: u32, p: u32) -> f32 {
+fn dotv(n: u32, t: u32, p: u32) -> f32 {
     let ia = t * 8u;
-    let ib = (params.n + p) * 8u;
+    let ib = (n + p) * 8u;
     var acc = vec4<f32>(0.0);
 
     for (var k = 0u; k < 8u; k++) {
@@ -58,54 +67,75 @@ fn dotv(t: u32, p: u32) -> f32 {
 
 @compute @workgroup_size(64)
 fn pair_pass(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let pr = params[cursor[0]];
     let i = gid.x;
 
-    if (i >= params.pairs) {
+    if (i >= pr.pairs) {
         return;
     }
 
     gains[i] = 0.0;
 
-    if (total[0] >= params.target_gain) {
+    if (total[0] >= pr.target_gain) {
         return;
     }
 
-    let p0 = (mulmod(params.a, i * 2u, params.n) + params.c) % params.n;
-    let p1 = (mulmod(params.a, i * 2u + 1u, params.n) + params.c) % params.n;
+    let q0 = (mulmod(pr.a, i * 2u, pr.n) + pr.c) % pr.n;
+    let q1 = (mulmod(pr.a, i * 2u + 1u, pr.n) + pr.c) % pr.n;
 
-    let t0 = order[p0];
-    let t1 = order[p1];
+    let t0 = order[q0];
+    let t1 = order[q1];
 
-    let old0 = score[p0];
-    let old1 = score[p1];
+    let old0 = score[q0];
+    let old1 = score[q1];
 
-    let new0 = dotv(t1, p0);
-    let new1 = dotv(t0, p1);
+    let new0 = dotv(pr.n, t1, q0);
+    let new1 = dotv(pr.n, t0, q1);
 
     let delta = new0 + new1 - old0 - old1;
 
-    atomicAdd(&counter[0], 1u);
-
     if (delta > 0.0) {
-        order[p0] = t1;
-        order[p1] = t0;
+        order[q0] = t1;
+        order[q1] = t0;
 
-        score[p0] = new0;
-        score[p1] = new1;
+        score[q0] = new0;
+        score[q1] = new1;
 
         gains[i] = delta;
     }
 }
 
-@compute @workgroup_size(1)
-fn reduce_pass() {
-    var sum = 0.0;
+@compute @workgroup_size(256)
+fn reduce_pass(@builtin(local_invocation_id) lid: vec3<u32>) {
+    let pr = params[cursor[0]];
 
-    for (var i = 0u; i < params.pairs; i++) {
+    var sum = 0.0;
+    var i = lid.x;
+
+    loop {
+        if (i >= pr.pairs) {
+            break;
+        }
+
         sum += gains[i];
+        i += 256u;
     }
 
-    total[0] += sum;
+    partial[lid.x] = sum;
+    workgroupBarrier();
+
+    for (var s = 128u; s > 0u; s >>= 1u) {
+        if (lid.x < s) {
+            partial[lid.x] += partial[lid.x + s];
+        }
+
+        workgroupBarrier();
+    }
+
+    if (lid.x == 0u) {
+        total[0] += partial[0];
+        cursor[0] += 1u;
+    }
 }
 "#;
 
@@ -122,6 +152,17 @@ struct PairParams {
     p2: u32,
 }
 
+type MapReceiver = futures_channel::oneshot::Receiver<Result<(), wgpu::BufferAsyncError>>;
+
+struct Pending {
+    slot: usize,
+    rx: MapReceiver,
+    index: wgpu::SubmissionIndex,
+    iterations: u64,
+    size: u64,
+    with_order: bool,
+}
+
 fn zeroed_buffer(
     device: &wgpu::Device,
     label: &'static str,
@@ -136,11 +177,7 @@ fn zeroed_buffer(
     })
 }
 
-async fn map_read(
-    device: &wgpu::Device,
-    buffer: &wgpu::Buffer,
-    size: u64,
-) -> anyhow::Result<Vec<u8>> {
+fn begin_map(buffer: &wgpu::Buffer, size: u64) -> MapReceiver {
     let slice = buffer.slice(..size);
     let (tx, rx) = futures_channel::oneshot::channel();
 
@@ -148,14 +185,28 @@ async fn map_read(
         let _ = tx.send(result);
     });
 
+    rx
+}
+
+async fn finish_map(
+    device: &wgpu::Device,
+    buffer: &wgpu::Buffer,
+    size: u64,
+    rx: MapReceiver,
+    index: wgpu::SubmissionIndex,
+) -> anyhow::Result<Vec<u8>> {
     #[cfg(not(target_arch = "wasm32"))]
-    device.poll(wgpu::PollType::wait_indefinitely())?;
+    device.poll(wgpu::PollType::Wait {
+        submission_index: Some(index),
+        timeout: None,
+    })?;
 
     #[cfg(target_arch = "wasm32")]
-    let _ = device;
+    let _ = (device, index);
 
     rx.await??;
 
+    let slice = buffer.slice(..size);
     let data = slice.get_mapped_range()?.to_vec();
     buffer.unmap();
 
@@ -212,6 +263,13 @@ fn permutation_swaps(order: &[usize]) -> Vec<(usize, usize)> {
     }
 
     swaps
+}
+
+fn decode_order(bytes: &[u8]) -> Vec<usize> {
+    bytes
+        .chunks_exact(4)
+        .map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize)
+        .collect()
 }
 
 pub async fn run(
@@ -326,19 +384,34 @@ pub async fn run(
         wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
     );
 
-    let counter_buf = zeroed_buffer(
+    let cursor_buf = zeroed_buffer(
         &device,
-        "counter",
-        8,
-        wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+        "cursor",
+        4,
+        wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
     );
 
-    let staging_buf = zeroed_buffer(
+    let params_buf = zeroed_buffer(
         &device,
-        "staging",
-        12,
-        wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        "params",
+        MAX_ROUNDS as u64 * std::mem::size_of::<PairParams>() as u64,
+        wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
     );
+
+    let want_swaps = on_progress.is_some();
+
+    let slot_size = 4 + if want_swaps { n as u64 * 4 } else { 0 };
+
+    let slots: Vec<wgpu::Buffer> = (0..SLOTS)
+        .map(|_| {
+            zeroed_buffer(
+                &device,
+                "stats-staging",
+                slot_size,
+                wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            )
+        })
+        .collect();
 
     let order_staging = zeroed_buffer(
         &device,
@@ -348,7 +421,6 @@ pub async fn run(
     );
 
     queue.write_buffer(&total_buf, 0, bytemuck::bytes_of(&0.0f32));
-    queue.write_buffer(&counter_buf, 0, bytemuck::cast_slice(&[0u32, 0u32]));
 
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("rickify-compute"),
@@ -373,167 +445,187 @@ pub async fn run(
         cache: None,
     });
 
-    let pair_layout = pair_pipeline.get_bind_group_layout(0);
-    let reduce_layout = reduce_pipeline.get_bind_group_layout(0);
+    let pair_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("pair-bind-group"),
+        layout: &pair_pipeline.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: params_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: spec_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: order_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: gains_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: total_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: score_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6,
+                resource: cursor_buf.as_entire_binding(),
+            },
+        ],
+    });
 
-    let mut iterations = 0u64;
+    let reduce_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("reduce-bind-group"),
+        layout: &reduce_pipeline.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: params_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: gains_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: total_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6,
+                resource: cursor_buf.as_entire_binding(),
+            },
+        ],
+    });
+
+    let rounds_cap = (WORK_PER_SUBMIT / pairs_total as u64).clamp(1, MAX_ROUNDS as u64) as u32;
+
+    let mut batch_rounds = INITIAL_ROUNDS.min(rounds_cap);
+    let mut batch_index = 0u64;
+    let mut scheduled = 0u64;
+    let mut slot = 0usize;
+    let mut pending: VecDeque<Pending> = VecDeque::with_capacity(SLOTS);
+
     let mut current_gain = 0.0f32;
+    let mut swap_ct = 0usize;
+    let mut stop = false;
 
-    while iterations < opts.max_iterations && current_gain < target_gain - 0.000001 {
-        let mut round_groups = Vec::new();
-        let mut scheduled = iterations;
+    loop {
+        let can_schedule = !stop && scheduled < opts.max_iterations;
 
-        for _ in 0..16 {
-            let remaining = opts.max_iterations - scheduled;
+        if can_schedule && pending.len() < SLOTS {
+            let mut round_params: Vec<PairParams> = Vec::with_capacity(batch_rounds as usize);
+            let mut planned = scheduled;
 
-            if remaining == 0 {
+            for _ in 0..batch_rounds {
+                let remaining = opts.max_iterations - planned;
+
+                if remaining == 0 {
+                    break;
+                }
+
+                let pairs = pairs_total.min(remaining.min(u32::MAX as u64) as u32);
+
+                round_params.push(PairParams {
+                    n: n_u32,
+                    pairs,
+                    a: coprime_multiplier(n_u32),
+                    c: rand::random::<u32>() % n_u32,
+                    target_gain,
+                    p0: 0,
+                    p1: 0,
+                    p2: 0,
+                });
+
+                planned += pairs as u64;
+            }
+
+            if round_params.is_empty() {
                 break;
             }
 
-            let pairs = pairs_total.min(remaining.min(u32::MAX as u64) as u32);
+            queue.write_buffer(&params_buf, 0, bytemuck::cast_slice(&round_params));
+            queue.write_buffer(&cursor_buf, 0, bytemuck::bytes_of(&0u32));
 
-            if pairs == 0 {
-                break;
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("optimization"),
+            });
+
+            {
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("optimization-pass"),
+                    timestamp_writes: None,
+                });
+
+                for round in &round_params {
+                    pass.set_pipeline(&pair_pipeline);
+                    pass.set_bind_group(0, &pair_bind_group, &[]);
+                    pass.dispatch_workgroups(round.pairs.div_ceil(64), 1, 1);
+
+                    pass.set_pipeline(&reduce_pipeline);
+                    pass.set_bind_group(0, &reduce_bind_group, &[]);
+                    pass.dispatch_workgroups(1, 1, 1);
+                }
             }
 
-            let params = PairParams {
-                n: n_u32,
-                pairs,
-                a: coprime_multiplier(n_u32),
-                c: rand::random::<u32>() % n_u32,
-                target_gain,
-                p0: 0,
-                p1: 0,
-                p2: 0,
-            };
+            let with_order = want_swaps && batch_index % ORDER_EVERY == 0;
+            let size = if with_order { slot_size } else { 4 };
 
-            let params_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("round-params"),
-                contents: bytemuck::bytes_of(&params),
-                usage: wgpu::BufferUsages::UNIFORM,
+            encoder.copy_buffer_to_buffer(&total_buf, 0, &slots[slot], 0, 4);
+
+            if with_order {
+                encoder.copy_buffer_to_buffer(&order_buf, 0, &slots[slot], 4, n as u64 * 4);
+            }
+
+            let index = queue.submit(Some(encoder.finish()));
+            let rx = begin_map(&slots[slot], size);
+
+            scheduled = planned;
+
+            pending.push_back(Pending {
+                slot,
+                rx,
+                index,
+                iterations: scheduled,
+                size,
+                with_order,
             });
 
-            let pair_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("pair-bind-group"),
-                layout: &pair_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: params_buf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: spec_buf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: order_buf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: gains_buf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 4,
-                        resource: total_buf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 5,
-                        resource: score_buf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 6,
-                        resource: counter_buf.as_entire_binding(),
-                    },
-                ],
-            });
+            slot = (slot + 1) % SLOTS;
+            batch_index += 1;
+            batch_rounds = (batch_rounds * 2).min(rounds_cap);
 
-            let reduce_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("reduce-bind-group"),
-                layout: &reduce_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: params_buf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: gains_buf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 4,
-                        resource: total_buf.as_entire_binding(),
-                    },
-                ],
-            });
-
-            round_groups.push((params_buf, pair_bind_group, reduce_bind_group, pairs));
-
-            scheduled += pairs as u64;
+            continue;
         }
 
-        if round_groups.is_empty() {
+        let Some(p) = pending.pop_front() else {
             break;
-        }
+        };
 
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("optimization"),
-        });
-
-        {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("optimization-pass"),
-                timestamp_writes: None,
-            });
-
-            for (_, pair_bind_group, reduce_bind_group, pairs) in &round_groups {
-                pass.set_pipeline(&pair_pipeline);
-                pass.set_bind_group(0, pair_bind_group, &[]);
-                pass.dispatch_workgroups(pairs.div_ceil(64), 1, 1);
-
-                pass.set_pipeline(&reduce_pipeline);
-                pass.set_bind_group(0, reduce_bind_group, &[]);
-                pass.dispatch_workgroups(1, 1, 1);
-            }
-        }
-
-        encoder.copy_buffer_to_buffer(&total_buf, 0, &staging_buf, 0, 4);
-        encoder.copy_buffer_to_buffer(&counter_buf, 0, &staging_buf, 4, 8);
-
-        let want_swaps = on_progress.is_some();
-        if want_swaps {
-            encoder.copy_buffer_to_buffer(&order_buf, 0, &order_staging, 0, n as u64 * 4);
-        }
-
-        queue.submit(Some(encoder.finish()));
+        let bytes = finish_map(&device, &slots[p.slot], p.size, p.rx, p.index).await?;
 
         let previous_gain = current_gain;
-        let bytes = map_read(&device, &staging_buf, 12).await?;
-
         current_gain = f32::from_le_bytes(bytes[0..4].try_into()?);
 
-        let low = u32::from_le_bytes(bytes[4..8].try_into()?);
-        let high = u32::from_le_bytes(bytes[8..12].try_into()?);
-
-        iterations = ((high as u64) << 32) | low as u64;
-
-        if want_swaps {
-            let order_bytes = map_read(&device, &order_staging, n as u64 * 4).await?;
-            let order: Vec<usize> = order_bytes
-                .chunks_exact(4)
-                .map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize)
-                .collect();
-            if let Some(cb) = on_progress.as_deref_mut() {
-                cb(Progress {
-                    iterations,
-                    accuracy: start + current_gain / n as f32 * 100.0,
-                    swap_ct: permutation_swaps(&order).len(),
-                });
-            }
+        if p.with_order {
+            swap_ct = permutation_swaps(&decode_order(&bytes[4..])).len();
         }
 
-        if current_gain - previous_gain <= 0.000001 {
-            break;
+        if let Some(cb) = on_progress.as_deref_mut() {
+            cb(Progress {
+                iterations: p.iterations,
+                accuracy: start + current_gain / n as f32 * 100.0,
+                swap_ct,
+            });
+        }
+
+        if current_gain >= target_gain - 0.000001 || current_gain - previous_gain <= 0.000001 {
+            stop = true;
         }
     }
 
@@ -543,14 +635,12 @@ pub async fn run(
 
     encoder.copy_buffer_to_buffer(&order_buf, 0, &order_staging, 0, n as u64 * 4);
 
-    queue.submit(Some(encoder.finish()));
+    let index = queue.submit(Some(encoder.finish()));
+    let rx = begin_map(&order_staging, n as u64 * 4);
 
-    let bytes = map_read(&device, &order_staging, n as u64 * 4).await?;
+    let bytes = finish_map(&device, &order_staging, n as u64 * 4, rx, index).await?;
 
-    let order: Vec<usize> = bytes
-        .chunks_exact(4)
-        .map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize)
-        .collect();
+    let order = decode_order(&bytes);
 
     let end = (0..n).map(|p| dot(&s1[order[p]], &s2[p])).sum::<f32>() / n as f32 * 100.0;
 
@@ -562,7 +652,7 @@ pub async fn run(
         channels: source.channels() as u16,
         start,
         end,
-        iterations,
+        iterations: scheduled,
         order,
         swaps,
         too_short,
