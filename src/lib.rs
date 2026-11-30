@@ -237,6 +237,10 @@ pub fn run_blocking(
     pollster::block_on(run(source, target, opts, on_progress))
 }
 
+const CPU_INITIAL_ROUNDS: u64 = 8;
+const CPU_MAX_ROUNDS: u64 = 512;
+const CPU_WORK_PER_BATCH: u64 = 1 << 25;
+
 fn run_cpu(
     mut source: AudioData,
     target: TargetSpectra,
@@ -277,69 +281,83 @@ fn run_cpu(
 
     let target_gain = (opts.percent - start).max(0.0) / 100.0 * n as f32;
 
-    while iterations < opts.max_iterations && gain < target_gain - 1e-6 {
-        positions.shuffle(&mut rng);
+    let pairs_total = (n / 2) as u64;
+    let rounds_cap = (CPU_WORK_PER_BATCH / pairs_total).clamp(1, CPU_MAX_ROUNDS);
+    let mut batch_rounds = CPU_INITIAL_ROUNDS.min(rounds_cap);
 
-        let count = (n / 2).min((opts.max_iterations - iterations) as usize);
+    'outer: while iterations < opts.max_iterations && gain < target_gain - 1e-6 {
+        let batch_start_gain = gain;
 
-        if count == 0 {
-            break;
-        }
+        for _ in 0..batch_rounds {
+            if iterations >= opts.max_iterations || gain >= target_gain - 1e-6 {
+                break;
+            }
 
-        let pairs: Vec<(usize, usize)> = positions
-            .chunks_exact(2)
-            .take(count)
-            .map(|p| (p[0], p[1]))
-            .collect();
+            positions.shuffle(&mut rng);
 
-        let results: Vec<_> = pairs
-            .par_iter()
-            .map(|&(i, j)| {
-                let oi = order[i];
-                let oj = order[j];
+            let count = (n / 2).min((opts.max_iterations - iterations) as usize);
 
-                let ni = dot(&s1[oj], &s2[i]);
-                let nj = dot(&s1[oi], &s2[j]);
+            if count == 0 {
+                break 'outer;
+            }
 
-                (i, j, ni + nj - cur[i] - cur[j], oj, oi, ni, nj)
-            })
-            .collect();
+            let pairs: Vec<(usize, usize)> = positions
+                .chunks_exact(2)
+                .take(count)
+                .map(|p| (p[0], p[1]))
+                .collect();
 
-        let round_gain: f32 = results.par_iter().map(|r| r.2.max(0.0)).sum();
+            let results: Vec<_> = pairs
+                .par_iter()
+                .map(|&(i, j)| {
+                    let oi = order[i];
+                    let oj = order[j];
 
-        let mut updates = vec![None; n];
+                    let ni = dot(&s1[oj], &s2[i]);
+                    let nj = dot(&s1[oi], &s2[j]);
 
-        for (i, j, delta, oi, oj, ni, nj) in results {
-            if delta > 0.0 {
-                updates[i] = Some((oi, ni));
-                updates[j] = Some((oj, nj));
-                swaps.push((i, j));
+                    (i, j, ni + nj - cur[i] - cur[j], oj, oi, ni, nj)
+                })
+                .collect();
+
+            let round_gain: f32 = results.par_iter().map(|r| r.2.max(0.0)).sum();
+
+            let mut updates = vec![None; n];
+
+            for (i, j, delta, oi, oj, ni, nj) in results {
+                if delta > 0.0 {
+                    updates[i] = Some((oi, ni));
+                    updates[j] = Some((oj, nj));
+                    swaps.push((i, j));
+                }
+            }
+
+            order
+                .par_iter_mut()
+                .zip(cur.par_iter_mut())
+                .enumerate()
+                .for_each(|(i, (o, c))| {
+                    if let Some((new_order, new_cur)) = updates[i] {
+                        *o = new_order;
+                        *c = new_cur;
+                    }
+                });
+
+            iterations += count as u64;
+            gain += round_gain;
+
+            if let Some(cb) = on_progress.as_deref_mut() {
+                cb(Progress {
+                    iterations,
+                    accuracy: start + gain / n as f32 * 100.0,
+                    swap_ct: swaps.len(),
+                });
             }
         }
 
-        order
-            .par_iter_mut()
-            .zip(cur.par_iter_mut())
-            .enumerate()
-            .for_each(|(i, (o, c))| {
-                if let Some((new_order, new_cur)) = updates[i] {
-                    *o = new_order;
-                    *c = new_cur;
-                }
-            });
+        batch_rounds = (batch_rounds * 2).min(rounds_cap);
 
-        iterations += count as u64;
-        gain += round_gain;
-
-        if let Some(cb) = on_progress.as_deref_mut() {
-            cb(Progress {
-                iterations,
-                accuracy: start + gain / n as f32 * 100.0,
-                swap_ct: swaps.len(),
-            });
-        }
-
-        if round_gain <= 1e-6 {
+        if gain - batch_start_gain <= 1e-6 {
             break;
         }
     }
