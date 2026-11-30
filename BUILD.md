@@ -10,7 +10,7 @@
 ## CLI
 
 > [!NOTE]
-> The CLI is intended for testing. For regular use, prefer the web version.
+> The CLI is intended for testing, and does not have a license to be distributed. For regular use, prefer the web version.
 
 1. Build it, or run it immediately:
 
