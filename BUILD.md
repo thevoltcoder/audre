@@ -41,9 +41,9 @@
 
 2. Install `cargo-about`:
 
-  ```sh
-  cargo install cargo-about --features cli
-  ```
+   ```sh
+   cargo install cargo-about --features cli
+   ```
 
 3. Install [Binaryen](https://github.com/webassembly/binaryen/releases) (which includes `wasm-opt`)
 4. Build:
