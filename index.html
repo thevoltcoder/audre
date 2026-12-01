@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>audre</title>
+    <link rel="icon" href="/audreb.svg" media="(prefers-color-scheme: light)">
+    <link rel="icon" href="/audrew.svg" media="(prefers-color-scheme: dark)">
     <style>
         :root {
             color-scheme: light dark;
@@ -40,7 +42,13 @@
 
         h1 {
             margin: 0 0 2rem;
-            font: 600 1.25rem ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+            line-height: 0;
+        }
+
+        h1 img {
+            display: block;
+            width: 6rem;
+            height: 6rem;
         }
 
         h3 {
@@ -141,7 +149,12 @@
 </head>
 <body>
     <main>
-        <h1>audre</h1>
+        <h1>
+            <picture>
+                <source srcset="audrew.svg" media="(prefers-color-scheme: dark)">
+                <img src="audreb.svg" alt="audre" width="96" height="96">
+            </picture>
+        </h1>
 
         <input type="file" id="file" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,.wma,.aiff,.aif,audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/flac,audio/x-flac,audio/x-ms-wma,audio/aiff,audio/x-aiff" hidden>
         <input type="file" id="target" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,.wma,.aiff,.aif,audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/flac,audio/x-flac,audio/x-ms-wma,audio/aiff,audio/x-aiff" hidden>

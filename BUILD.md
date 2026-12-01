@@ -30,17 +30,26 @@
 
 ## Web Assembly (WASM)
 
+> [!IMPORTANT]
+> `license.html` must be regenerated and shipped with every WASM build (included in build.sh). audre's dependencies are distributed under licenses that require their copyright and license notices to be included with any distributed binary.
+
 1. Install `wasm-pack`:
 
    ```sh
    cargo install wasm-pack
    ```
 
-2. Install [Binaryen](https://github.com/webassembly/binaryen/releases) (which includes `wasm-opt`)
-3. Build:
+2. Install `cargo-about`:
+
+  ```sh
+  cargo install cargo-about --features cli
+  ```
+
+3. Install [Binaryen](https://github.com/webassembly/binaryen/releases) (which includes `wasm-opt`)
+4. Build:
 
    ```sh
-   ./wasm_build.sh
+   ./build.sh
    ```
 
 ### Quickly Test Using `miniserve`
@@ -55,21 +64,4 @@
 
    ```sh
    miniserve . --index index.html --header "Cross-Origin-Opener-Policy: same-origin" --header "Cross-Origin-Embedder-Policy: require-corp" --header "Cache-Control: no-cache"
-   ```
-
-## License (HTML File)
-
-> [!IMPORTANT]
-> `license.html` must be regenerated and shipped with every WASM build. audre's dependencies are distributed under licenses that require their copyright and license notices to be included with any distributed binary.
-
-1. Install `cargo-about`:
-
-   ```sh
-   cargo install cargo-about --features cli
-   ```
-
-2. Generate the license file:
-
-   ```sh
-   cargo about generate --config .about/about.toml .about/about.hbs > tpl.html
    ```
