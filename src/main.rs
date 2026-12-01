@@ -15,12 +15,12 @@ struct Cli {
     target: PathBuf,
     #[arg(short, long, default_value = "out.wav", help = "Output WAV path")]
     output: PathBuf,
-    #[arg(short, long, default_value_t = 10, help = "The chunk length in ms")]
+    #[arg(short, long, default_value_t = 20, help = "The chunk length in ms")]
     chunk: u32,
     #[arg(
         short,
         long,
-        default_value_t = 10_000_000,
+        default_value_t = 500_000_000,
         help = "The maximum amount of iterations"
     )]
     max_iterations: u64,

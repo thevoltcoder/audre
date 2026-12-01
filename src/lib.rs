@@ -179,8 +179,8 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
-            chunk: 10,
-            max_iterations: 10_000_000,
+            chunk: 20,
+            max_iterations: 500_000_000,
             percent: 100.0,
             use_gpu: true,
         }
