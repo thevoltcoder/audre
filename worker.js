@@ -1,4 +1,4 @@
-import init, { rickify, initThreadPool, version } from "./pkg/rickify.js";
+import init, { audre, initThreadPool, version } from "./pkg/audre.js";
 
 let ready = null;
 
@@ -60,7 +60,7 @@ self.onmessage = async ({ data }) => {
             await setup(data.threads);
 
             const useGpu = await hasGpu();
-            const result = await rickify(
+            const result = await audre(
                 new Uint8Array(data.file),
                 new Uint8Array(data.target),
                 data.fileExt,

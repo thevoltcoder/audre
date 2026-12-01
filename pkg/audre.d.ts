@@ -1,7 +1,7 @@
 /* tslint:disable */
 /* eslint-disable */
 
-export class RickifyOutput {
+export class AudreOutput {
     private constructor();
     free(): void;
     [Symbol.dispose](): void;
@@ -17,9 +17,9 @@ export class RickifyOutput {
     readonly too_short: boolean;
 }
 
-export function initThreadPool(num_threads: number): Promise<any>;
+export function audre(file: Uint8Array | number[], target: Uint8Array | number[], file_ext: string | null | undefined, target_ext: string | null | undefined, chunk: number, max_iterations: bigint, percent: number, use_gpu: boolean, progress?: Function | null): Promise<AudreOutput>;
 
-export function rickify(file: Uint8Array | number[], target: Uint8Array | number[], file_ext: string | null | undefined, target_ext: string | null | undefined, chunk: number, max_iterations: bigint, percent: number, use_gpu: boolean, progress?: Function | null): Promise<RickifyOutput>;
+export function initThreadPool(num_threads: number): Promise<any>;
 
 export function version(): string;
 
@@ -38,32 +38,32 @@ export function wbg_rayon_start_worker(receiver: number): void;
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
-    readonly __wbg_rickifyoutput_free: (a: number, b: number) => void;
+    readonly __wbg_audreoutput_free: (a: number, b: number) => void;
     readonly __wbg_wbg_rayon_poolbuilder_free: (a: number, b: number) => void;
+    readonly audre: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: bigint, k: number, l: number, m: number) => any;
+    readonly audreoutput_channels: (a: number) => number;
+    readonly audreoutput_end: (a: number) => number;
+    readonly audreoutput_iterations: (a: number) => number;
+    readonly audreoutput_order: (a: number, b: number) => void;
+    readonly audreoutput_rate: (a: number) => number;
+    readonly audreoutput_samples: (a: number, b: number) => void;
+    readonly audreoutput_start: (a: number) => number;
+    readonly audreoutput_swap_count: (a: number) => number;
+    readonly audreoutput_swaps: (a: number, b: number) => void;
+    readonly audreoutput_too_short: (a: number) => number;
     readonly initThreadPool: (a: number) => any;
-    readonly rickify: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: bigint, k: number, l: number, m: number) => any;
-    readonly rickifyoutput_channels: (a: number) => number;
-    readonly rickifyoutput_end: (a: number) => number;
-    readonly rickifyoutput_iterations: (a: number) => number;
-    readonly rickifyoutput_order: (a: number, b: number) => void;
-    readonly rickifyoutput_rate: (a: number) => number;
-    readonly rickifyoutput_samples: (a: number, b: number) => void;
-    readonly rickifyoutput_start: (a: number) => number;
-    readonly rickifyoutput_swap_count: (a: number) => number;
-    readonly rickifyoutput_swaps: (a: number, b: number) => void;
-    readonly rickifyoutput_too_short: (a: number) => number;
     readonly version: (a: number) => void;
     readonly wbg_rayon_poolbuilder_build: (a: number) => void;
     readonly wbg_rayon_poolbuilder_mainJS: (a: number) => any;
     readonly wbg_rayon_poolbuilder_numThreads: (a: number) => number;
     readonly wbg_rayon_poolbuilder_receiver: (a: number) => number;
     readonly wbg_rayon_start_worker: (a: number) => void;
-    readonly __wasm_bindgen_func_elem_5135: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_5138: (a: number, b: number, c: any, d: any) => void;
+    readonly __wasm_bindgen_func_elem_5124: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_5127: (a: number, b: number, c: any, d: any) => void;
     readonly __wasm_bindgen_func_elem_813: (a: number, b: number, c: number, d: any) => void;
     readonly __wasm_bindgen_func_elem_813_23: (a: number, b: number, c: number, d: any) => void;
     readonly __wasm_bindgen_func_elem_813_24: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_5137: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_5126: (a: number, b: number, c: any) => void;
     readonly __wasm_bindgen_func_elem_815: (a: number, b: number, c: any) => void;
     readonly memory: WebAssembly.Memory;
     readonly __wbindgen_export: (a: number, b: number) => number;

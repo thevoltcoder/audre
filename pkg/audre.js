@@ -1,43 +1,43 @@
-/* @ts-self-types="./rickify.d.ts" */
+/* @ts-self-types="./audre.d.ts" */
 import { startWorkers } from './snippets/wasm-bindgen-rayon-38edf6e439f6d70d/src/workerHelpers.no-bundler.js';
 
 
-export class RickifyOutput {
+export class AudreOutput {
     static __wrap(ptr) {
-        const obj = Object.create(RickifyOutput.prototype);
+        const obj = Object.create(AudreOutput.prototype);
         obj.__wbg_ptr = ptr;
-        RickifyOutputFinalization.register(obj, obj.__wbg_ptr, obj);
+        AudreOutputFinalization.register(obj, obj.__wbg_ptr, obj);
         return obj;
     }
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
         this.__wbg_ptr = 0;
-        RickifyOutputFinalization.unregister(this);
+        AudreOutputFinalization.unregister(this);
         return ptr;
     }
     free() {
         const ptr = this.__destroy_into_raw();
-        wasm.__wbg_rickifyoutput_free(ptr, 0);
+        wasm.__wbg_audreoutput_free(ptr, 0);
     }
     /**
      * @returns {number}
      */
     get channels() {
-        const ret = wasm.rickifyoutput_channels(this.__wbg_ptr);
+        const ret = wasm.audreoutput_channels(this.__wbg_ptr);
         return ret;
     }
     /**
      * @returns {number}
      */
     get end() {
-        const ret = wasm.rickifyoutput_end(this.__wbg_ptr);
+        const ret = wasm.audreoutput_end(this.__wbg_ptr);
         return ret;
     }
     /**
      * @returns {number}
      */
     get iterations() {
-        const ret = wasm.rickifyoutput_iterations(this.__wbg_ptr);
+        const ret = wasm.audreoutput_iterations(this.__wbg_ptr);
         return ret;
     }
     /**
@@ -46,7 +46,7 @@ export class RickifyOutput {
     get order() {
         try {
             const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-            wasm.rickifyoutput_order(retptr, this.__wbg_ptr);
+            wasm.audreoutput_order(retptr, this.__wbg_ptr);
             var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
             var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
             var v1 = getArrayU32FromWasm0(r0, r1).slice();
@@ -60,7 +60,7 @@ export class RickifyOutput {
      * @returns {number}
      */
     get rate() {
-        const ret = wasm.rickifyoutput_rate(this.__wbg_ptr);
+        const ret = wasm.audreoutput_rate(this.__wbg_ptr);
         return ret >>> 0;
     }
     /**
@@ -69,7 +69,7 @@ export class RickifyOutput {
     get samples() {
         try {
             const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-            wasm.rickifyoutput_samples(retptr, this.__wbg_ptr);
+            wasm.audreoutput_samples(retptr, this.__wbg_ptr);
             var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
             var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
             var v1 = getArrayI16FromWasm0(r0, r1).slice();
@@ -83,14 +83,14 @@ export class RickifyOutput {
      * @returns {number}
      */
     get start() {
-        const ret = wasm.rickifyoutput_start(this.__wbg_ptr);
+        const ret = wasm.audreoutput_start(this.__wbg_ptr);
         return ret;
     }
     /**
      * @returns {number}
      */
     get swap_count() {
-        const ret = wasm.rickifyoutput_swap_count(this.__wbg_ptr);
+        const ret = wasm.audreoutput_swap_count(this.__wbg_ptr);
         return ret >>> 0;
     }
     /**
@@ -99,7 +99,7 @@ export class RickifyOutput {
     get swaps() {
         try {
             const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-            wasm.rickifyoutput_swaps(retptr, this.__wbg_ptr);
+            wasm.audreoutput_swaps(retptr, this.__wbg_ptr);
             var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
             var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
             var v1 = getArrayU32FromWasm0(r0, r1).slice();
@@ -113,20 +113,11 @@ export class RickifyOutput {
      * @returns {boolean}
      */
     get too_short() {
-        const ret = wasm.rickifyoutput_too_short(this.__wbg_ptr);
+        const ret = wasm.audreoutput_too_short(this.__wbg_ptr);
         return ret !== 0;
     }
 }
-if (Symbol.dispose) RickifyOutput.prototype[Symbol.dispose] = RickifyOutput.prototype.free;
-
-/**
- * @param {number} num_threads
- * @returns {Promise<any>}
- */
-export function initThreadPool(num_threads) {
-    const ret = wasm.initThreadPool(num_threads);
-    return ret;
-}
+if (Symbol.dispose) AudreOutput.prototype[Symbol.dispose] = AudreOutput.prototype.free;
 
 /**
  * @param {Uint8Array | number[]} file
@@ -138,9 +129,9 @@ export function initThreadPool(num_threads) {
  * @param {number} percent
  * @param {boolean} use_gpu
  * @param {Function | null} [progress]
- * @returns {Promise<RickifyOutput>}
+ * @returns {Promise<AudreOutput>}
  */
-export function rickify(file, target, file_ext, target_ext, chunk, max_iterations, percent, use_gpu, progress) {
+export function audre(file, target, file_ext, target_ext, chunk, max_iterations, percent, use_gpu, progress) {
     const val5 = +chunk;
     const val6 = BigInt.asIntN(64, max_iterations);
     const val7 = +percent;
@@ -162,7 +153,16 @@ export function rickify(file, target, file_ext, target_ext, chunk, max_iteration
         if (ptr0) { wasm.__wbindgen_export3(ptr0, len0 * 1, 1); }
         throw e;
     }
-    const ret = wasm.rickify(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, val5, val6, val7, val8, isLikeNone(progress) ? 0 : addToExternrefTable0(progress));
+    const ret = wasm.audre(ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, val5, val6, val7, val8, isLikeNone(progress) ? 0 : addToExternrefTable0(progress));
+    return ret;
+}
+
+/**
+ * @param {number} num_threads
+ * @returns {Promise<any>}
+ */
+export function initThreadPool(num_threads) {
+    const ret = wasm.initThreadPool(num_threads);
     return ret;
 }
 
@@ -293,6 +293,10 @@ function __wbg_get_imports(memory) {
         },
         __wbg_async_d07a488424b248e8: function(arg0) {
             const ret = arg0.async;
+            return ret;
+        },
+        __wbg_audreoutput_new: function(arg0) {
+            const ret = AudreOutput.__wrap(arg0);
             return ret;
         },
         __wbg_beginComputePass_b3bb1a69e6a70bde: function(arg0, arg1) {
@@ -564,7 +568,7 @@ function __wbg_get_imports(memory) {
                     const a = state0.a;
                     state0.a = 0;
                     try {
-                        return __wasm_bindgen_func_elem_5138(a, state0.b, arg0, arg1);
+                        return __wasm_bindgen_func_elem_5127(a, state0.b, arg0, arg1);
                     } finally {
                         state0.a = a;
                     }
@@ -594,7 +598,7 @@ function __wbg_get_imports(memory) {
                     const a = state0.a;
                     state0.a = 0;
                     try {
-                        return __wasm_bindgen_func_elem_5138(a, state0.b, arg0, arg1);
+                        return __wasm_bindgen_func_elem_5127(a, state0.b, arg0, arg1);
                     } finally {
                         state0.a = a;
                     }
@@ -652,10 +656,6 @@ function __wbg_get_imports(memory) {
         },
         __wbg_resolve_dbf78ab4942478b0: function(arg0) {
             const ret = Promise.resolve(arg0);
-            return ret;
-        },
-        __wbg_rickifyoutput_new: function(arg0) {
-            const ret = RickifyOutput.__wrap(arg0);
             return ret;
         },
         __wbg_setBindGroup_09aa10258bd4dc11: function(arg0, arg1, arg2) {
@@ -855,12 +855,12 @@ function __wbg_get_imports(memory) {
         }, arguments); },
         __wbindgen_generic_0000000000000001: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 1223, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_5135);
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_5124);
             return ret;
         },
         __wbindgen_generic_0000000000000002: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 1225, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_5137);
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_5126);
             return ret;
         },
         __wbindgen_generic_0000000000000003: function(arg0, arg1) {
@@ -924,26 +924,26 @@ function __wbg_get_imports(memory) {
     };
     return {
         __proto__: null,
-        "./rickify_bg.js": import0,
+        "./audre_bg.js": import0,
     };
 }
 
-function __wasm_bindgen_func_elem_5137(arg0, arg1, arg2) {
-    wasm.__wasm_bindgen_func_elem_5137(arg0, arg1, arg2);
+function __wasm_bindgen_func_elem_5126(arg0, arg1, arg2) {
+    wasm.__wasm_bindgen_func_elem_5126(arg0, arg1, arg2);
 }
 
 function __wasm_bindgen_func_elem_815(arg0, arg1, arg2) {
     wasm.__wasm_bindgen_func_elem_815(arg0, arg1, arg2);
 }
 
-function __wasm_bindgen_func_elem_5138(arg0, arg1, arg2, arg3) {
-    wasm.__wasm_bindgen_func_elem_5138(arg0, arg1, arg2, arg3);
+function __wasm_bindgen_func_elem_5127(arg0, arg1, arg2, arg3) {
+    wasm.__wasm_bindgen_func_elem_5127(arg0, arg1, arg2, arg3);
 }
 
-function __wasm_bindgen_func_elem_5135(arg0, arg1, arg2) {
+function __wasm_bindgen_func_elem_5124(arg0, arg1, arg2) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        wasm.__wasm_bindgen_func_elem_5135(retptr, arg0, arg1, arg2);
+        wasm.__wasm_bindgen_func_elem_5124(retptr, arg0, arg1, arg2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {
@@ -1004,9 +1004,9 @@ const __wbindgen_enum_GpuPowerPreference = ["low-power", "high-performance"];
 
 
 const __wbindgen_enum_GpuTextureFormat = ["r8unorm", "r8snorm", "r8uint", "r8sint", "r16unorm", "r16snorm", "r16uint", "r16sint", "r16float", "rg8unorm", "rg8snorm", "rg8uint", "rg8sint", "r32uint", "r32sint", "r32float", "rg16unorm", "rg16snorm", "rg16uint", "rg16sint", "rg16float", "rgba8unorm", "rgba8unorm-srgb", "rgba8snorm", "rgba8uint", "rgba8sint", "bgra8unorm", "bgra8unorm-srgb", "rgb9e5ufloat", "rgb10a2uint", "rgb10a2unorm", "rg11b10ufloat", "rg32uint", "rg32sint", "rg32float", "rgba16unorm", "rgba16snorm", "rgba16uint", "rgba16sint", "rgba16float", "rgba32uint", "rgba32sint", "rgba32float", "stencil8", "depth16unorm", "depth24plus", "depth24plus-stencil8", "depth32float", "depth32float-stencil8", "bc1-rgba-unorm", "bc1-rgba-unorm-srgb", "bc2-rgba-unorm", "bc2-rgba-unorm-srgb", "bc3-rgba-unorm", "bc3-rgba-unorm-srgb", "bc4-r-unorm", "bc4-r-snorm", "bc5-rg-unorm", "bc5-rg-snorm", "bc6h-rgb-ufloat", "bc6h-rgb-float", "bc7-rgba-unorm", "bc7-rgba-unorm-srgb", "etc2-rgb8unorm", "etc2-rgb8unorm-srgb", "etc2-rgb8a1unorm", "etc2-rgb8a1unorm-srgb", "etc2-rgba8unorm", "etc2-rgba8unorm-srgb", "eac-r11unorm", "eac-r11snorm", "eac-rg11unorm", "eac-rg11snorm", "astc-4x4-unorm", "astc-4x4-unorm-srgb", "astc-5x4-unorm", "astc-5x4-unorm-srgb", "astc-5x5-unorm", "astc-5x5-unorm-srgb", "astc-6x5-unorm", "astc-6x5-unorm-srgb", "astc-6x6-unorm", "astc-6x6-unorm-srgb", "astc-8x5-unorm", "astc-8x5-unorm-srgb", "astc-8x6-unorm", "astc-8x6-unorm-srgb", "astc-8x8-unorm", "astc-8x8-unorm-srgb", "astc-10x5-unorm", "astc-10x5-unorm-srgb", "astc-10x6-unorm", "astc-10x6-unorm-srgb", "astc-10x8-unorm", "astc-10x8-unorm-srgb", "astc-10x10-unorm", "astc-10x10-unorm-srgb", "astc-12x10-unorm", "astc-12x10-unorm-srgb", "astc-12x12-unorm", "astc-12x12-unorm-srgb"];
-const RickifyOutputFinalization = (typeof FinalizationRegistry === 'undefined')
+const AudreOutputFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
-    : new FinalizationRegistry(ptr => wasm.__wbg_rickifyoutput_free(ptr, 1));
+    : new FinalizationRegistry(ptr => wasm.__wbg_audreoutput_free(ptr, 1));
 const wbg_rayon_PoolBuilderFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_wbg_rayon_poolbuilder_free(ptr, 1));
@@ -1359,7 +1359,7 @@ async function __wbg_init_once(module_or_path, memory) {
     }
 
     if (module_or_path === undefined) {
-        module_or_path = new URL('rickify_bg.wasm', import.meta.url);
+        module_or_path = new URL('audre_bg.wasm', import.meta.url);
     }
     const imports = __wbg_get_imports(memory);
 

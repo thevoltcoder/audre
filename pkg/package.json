@@ -1,16 +1,15 @@
 {
-  "name": "rickify",
+  "name": "audre",
   "type": "module",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "license": "MIT",
   "files": [
-    "rickify_bg.wasm",
-    "rickify.js",
-    "rickify.d.ts",
-    "snippets"
+    "audre_bg.wasm",
+    "audre.js",
+    "audre.d.ts"
   ],
-  "main": "rickify.js",
-  "types": "rickify.d.ts",
+  "main": "audre.js",
+  "types": "audre.d.ts",
   "sideEffects": [
     "./snippets/*"
   ]

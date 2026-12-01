@@ -28,7 +28,7 @@ mod wasm_api {
     }
 
     #[wasm_bindgen]
-    pub struct RickifyOutput {
+    pub struct AudreOutput {
         samples: Vec<i16>,
         rate: u32,
         channels: u16,
@@ -41,7 +41,7 @@ mod wasm_api {
     }
 
     #[wasm_bindgen]
-    impl RickifyOutput {
+    impl AudreOutput {
         #[wasm_bindgen(getter)]
         pub fn samples(&self) -> Vec<i16> {
             self.samples.clone()
@@ -94,7 +94,7 @@ mod wasm_api {
     }
 
     #[wasm_bindgen]
-    pub async fn rickify(
+    pub async fn audre(
         file: Vec<u8>,
         target: Vec<u8>,
         file_ext: Option<String>,
@@ -104,7 +104,7 @@ mod wasm_api {
         percent: f32,
         use_gpu: bool,
         progress: Option<js_sys::Function>,
-    ) -> Result<RickifyOutput, JsError> {
+    ) -> Result<AudreOutput, JsError> {
         console_error_panic_hook::set_once();
 
         let (r1, r2) = rayon::join(
@@ -152,7 +152,7 @@ mod wasm_api {
 
         let order = o.order.into_iter().map(|x| x as u32).collect();
 
-        Ok(RickifyOutput {
+        Ok(AudreOutput {
             samples: o.samples,
             rate: o.rate,
             channels: o.channels,

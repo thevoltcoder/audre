@@ -1,6 +1,6 @@
 [package]
-name = "rickify"
-version = "0.4.5"
+name = "audre"
+version = "0.4.6"
 edition = "2024"
 license = "MIT"
 
@@ -10,11 +10,11 @@ cli = []
 gpu = ["dep:wgpu"]
 
 [lib]
-name = "rickify"
+name = "audre"
 crate-type = ["cdylib", "rlib"]
 
 [[bin]]
-name = "rickify_cli"
+name = "audre_cli"
 path = "src/main.rs"
 required-features = ["cli"]
 

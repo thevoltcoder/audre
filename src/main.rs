@@ -1,7 +1,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
+use audre::{AudioData, Options, Progress, decode_target_spectra, run_blocking};
 use clap::Parser;
-use rickify::{AudioData, Options, Progress, decode_target_spectra, run_blocking};
 use std::{
     fs::File,
     io::{Write, stderr},
@@ -9,7 +9,7 @@ use std::{
 };
 
 #[derive(Parser, Debug)]
-#[command(about = "Rickify (cli version)", version)]
+#[command(about = "audre (cli version)", version)]
 struct Cli {
     file: PathBuf,
     target: PathBuf,
@@ -35,7 +35,7 @@ fn load(path: &Path) -> anyhow::Result<AudioData> {
     AudioData::from_reader(File::open(path)?, ext)
 }
 
-fn save(out: &rickify::Output, path: &Path) -> anyhow::Result<()> {
+fn save(out: &audre::Output, path: &Path) -> anyhow::Result<()> {
     let spec = hound::WavSpec {
         channels: out.channels,
         sample_rate: out.rate,

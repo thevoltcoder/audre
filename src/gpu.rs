@@ -333,7 +333,7 @@ pub async fn run(
 
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor {
-            label: Some("rickify-gpu"),
+            label: Some("audre-gpu"),
             required_features: wgpu::Features::empty(),
             required_limits: adapter.limits(),
             memory_hints: wgpu::MemoryHints::Performance,
@@ -423,7 +423,7 @@ pub async fn run(
     queue.write_buffer(&total_buf, 0, bytemuck::bytes_of(&0.0f32));
 
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("rickify-compute"),
+        label: Some("audre-compute"),
         source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(SHADER)),
     });
 
