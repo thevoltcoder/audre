@@ -58,12 +58,12 @@ export interface InitOutput {
     readonly wbg_rayon_poolbuilder_numThreads: (a: number) => number;
     readonly wbg_rayon_poolbuilder_receiver: (a: number) => number;
     readonly wbg_rayon_start_worker: (a: number) => void;
-    readonly __wasm_bindgen_func_elem_5124: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_5127: (a: number, b: number, c: any, d: any) => void;
+    readonly __wasm_bindgen_func_elem_5135: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_5138: (a: number, b: number, c: any, d: any) => void;
     readonly __wasm_bindgen_func_elem_813: (a: number, b: number, c: number, d: any) => void;
     readonly __wasm_bindgen_func_elem_813_23: (a: number, b: number, c: number, d: any) => void;
     readonly __wasm_bindgen_func_elem_813_24: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_5126: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_5137: (a: number, b: number, c: any) => void;
     readonly __wasm_bindgen_func_elem_815: (a: number, b: number, c: any) => void;
     readonly memory: WebAssembly.Memory;
     readonly __wbindgen_export: (a: number, b: number) => number;
