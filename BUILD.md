@@ -31,7 +31,7 @@
 ## Web Assembly (WASM)
 
 > [!IMPORTANT]
-> `license.html` must be regenerated and shipped with every WASM build (included in build.sh). audre's dependencies are distributed under licenses that require their copyright and license notices to be included with any distributed binary.
+> `tpl.html` must be regenerated and shipped with every WASM build (included in build.sh). audre's dependencies are distributed under licenses that require their copyright and license notices to be included with any distributed binary.
 
 1. Install `wasm-pack`:
 

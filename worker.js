@@ -1,4 +1,4 @@
-import init, { audre, initThreadPool, version } from "./pkg/audre.js";
+import init, { audre, initThreadPool, version, waveform } from "./pkg/audre.js";
 
 let ready = null;
 
@@ -50,6 +50,25 @@ async function hasGpu() {
     }
 }
 
+let lastPost = 0;
+let pendingGains = null;
+
+function onProgress(iterations, accuracy, swap_ct, gains) {
+    if (gains) pendingGains = gains;
+
+    const now = performance.now();
+    if (now - lastPost < 100) return;
+    lastPost = now;
+
+    const g = pendingGains;
+    pendingGains = null;
+
+    self.postMessage(
+        { type: "progress", iterations, accuracy, swap_ct, gains: g },
+        g ? [g.buffer] : []
+    );
+}
+
 self.onmessage = async ({ data }) => {
     try {
         if (data.type === "init") {
@@ -69,7 +88,11 @@ self.onmessage = async ({ data }) => {
                 data.maxIterations,
                 data.percent,
                 useGpu,
-                (iterations, accuracy, swap_ct) => self.postMessage({ type: "progress", iterations, accuracy, swap_ct })
+                (iterations, accuracy, swap_ct, gains) =>
+                    self.postMessage(
+                        { type: "progress", iterations, accuracy, swap_ct, gains },
+                        gains ? [gains.buffer] : []
+                    )
             );
 
             const samples = result.samples;
@@ -88,6 +111,10 @@ self.onmessage = async ({ data }) => {
             const wav = toWav(samples, channels, rate);
 
             self.postMessage({ type: "done", wav, stats }, [wav]);
+        } else if (data.type === "waveform") {
+            await setup(data.threads);
+            const gains = waveform(new Uint8Array(data.file));
+            self.postMessage({ type: "gains", gains }, [gains.buffer]);
         }
     } catch (e) {
         self.postMessage({ type: "error", error: e.stack || String(e) });

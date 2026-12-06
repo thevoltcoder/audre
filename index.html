@@ -116,6 +116,22 @@
 
         #run:hover:not(:disabled) { opacity: 0.85; background: var(--fg); color: var(--bg); }
 
+        #vis-canvas {
+            position: static;
+            display: block;
+            width: 100%;
+            height: 8rem;
+            contain: size;
+            margin: 1.5rem 0 2rem;
+            outline: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #vis-canvas:focus,
+        #vis-canvas:focus-visible {
+            outline: none;
+        }
+
         #output { color: var(--muted); word-break: break-word; }
         #output audio { display: block; }
 
@@ -196,6 +212,8 @@
 
         <button id="run" disabled>Run audre</button>
 
+        <canvas id="vis-canvas"></canvas>
+
         <h3>Output</h3>
         <div id="output">No output yet.</div>
         <div id="stats"></div>
@@ -212,6 +230,15 @@
     </footer>
 
     <script type="module">
+        import init, { start_window, set_bytes, set_gains, set_dark_mode } from "./pkg/audre.js";
+
+        await init();
+        start_window();
+
+        const dark = window.matchMedia("(prefers-color-scheme: dark)");
+        set_dark_mode(dark.matches);
+        dark.addEventListener("change", e => set_dark_mode(e.matches));
+
         const $ = id => document.getElementById(id);
         const THREADS = Math.max(1, Math.floor((navigator.hardwareConcurrency || 4) / 2));
 
@@ -229,10 +256,15 @@
             $("run").disabled = !file || !target || !ready;
         }
 
-        $("file").onchange = e => {
+        $("file").onchange = async e => {
             file = e.target.files[0] || null;
             $("fileName").textContent = file?.name || "No file selected";
             update();
+
+            if (!file) return;
+
+            const buf = await file.arrayBuffer();
+            worker.postMessage({ type: "waveform", threads: THREADS, file: buf }, [buf]);
         };
 
         $("target").onchange = e => {
@@ -251,6 +283,11 @@
                 update();
             } else if (data.type === "progress") {
                 $("output").textContent = `Processing... ${Math.round(data.accuracy * 100) / 100}% match, ${data.iterations} iterations, ${data.swap_ct} swaps`;
+                if (data.gains) {
+                    try { set_gains(data.gains); } catch (err) { console.error(err); }
+                }
+            } else if (data.type === "gains") {
+                try { set_gains(data.gains); } catch (err) { console.error(err); }
             }else if (data.type === "done") {
                 const url = URL.createObjectURL(new Blob([data.wav], { type: "audio/wav" }));
 
@@ -272,6 +309,7 @@
                     <p>Swaps: ${s.swap_count}</p>
                     ${s.too_short ? "<p>Warning: input file is shorter than target file</p>" : ""}
                 `;
+                set_bytes(new Uint8Array(data.wav));
                 update();
             } else if (data.type === "error") {
                 console.error(data.error);

@@ -74,11 +74,15 @@
         .license-used-by { color: var(--muted); font-size: 0.9rem; margin-bottom: 0.75rem; }
 
         .license-text {
-            margin: 0;
+            width: fit-content;
+            max-width: 100%;
+            margin: 0 auto;
             padding: 0.5rem 0.6rem;
             max-height: 200px;
-            overflow-y: scroll;
+            overflow-y: auto;
             white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            text-align: left;
             border: 1px solid var(--line);
             border-radius: 2px;
             font: 0.8rem/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;

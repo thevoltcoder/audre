@@ -119,13 +119,27 @@ mod wasm_api {
             return Err(JsError::new("invalid target sample rate"));
         }
 
+        let env = d1.envelope(chunk);
+
         let mut cb = |p: Progress| {
             if let Some(f) = &progress {
-                let _ = f.call3(
+                let gains = match &p.order {
+                    Some(o) => {
+                        let g: Vec<u8> = o
+                            .iter()
+                            .map(|&i| env.get(i).copied().unwrap_or(0))
+                            .collect();
+                        js_sys::Uint8Array::from(&g[..]).into()
+                    }
+                    None => JsValue::UNDEFINED,
+                };
+
+                let _ = f.call4(
                     &JsValue::NULL,
                     &JsValue::from_f64(p.iterations as f64),
                     &JsValue::from_f64(p.accuracy as f64),
                     &JsValue::from_f64(p.swap_ct as f64),
+                    &gains,
                 );
             }
         };
@@ -205,11 +219,12 @@ pub struct TargetSpectra {
     pub rate: u32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Progress {
     pub iterations: u64,
     pub accuracy: f32,
     pub swap_ct: usize,
+    pub order: Option<Vec<usize>>,
 }
 
 mod gpu;
@@ -351,6 +366,7 @@ fn run_cpu(
                     iterations,
                     accuracy: start + gain / n as f32 * 100.0,
                     swap_ct: swaps.len(),
+                    order: None,
                 });
             }
         }
@@ -499,6 +515,27 @@ impl AudioData {
                 spectrum_from_fft(&buf)
             })
             .collect()
+    }
+
+    fn envelope(&self, ms: u32) -> Vec<u8> {
+        let ch = self.channels;
+        let frames = (self.rate as usize * ms as usize / 1000).max(1);
+
+        let peaks: Vec<i32> = self
+            .bytes
+            .par_chunks(frames * ch * 2)
+            .filter(|c| c.len() == frames * ch * 2)
+            .map(|c| {
+                c.chunks_exact(2)
+                    .map(|b| (i16::from_le_bytes([b[0], b[1]]) as i32).abs())
+                    .max()
+                    .unwrap_or(0)
+            })
+            .collect();
+
+        let max = peaks.iter().copied().max().unwrap_or(0).max(1);
+
+        peaks.iter().map(|&p| (p * 255 / max) as u8).collect()
     }
 
     fn render(&self, order: &[usize], ms: u32) -> Vec<i16> {

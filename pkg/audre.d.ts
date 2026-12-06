@@ -21,7 +21,19 @@ export function audre(file: Uint8Array | number[], target: Uint8Array | number[]
 
 export function initThreadPool(num_threads: number): Promise<any>;
 
+export function set_bytes(bytes: Uint8Array | number[]): void;
+
+export function set_dark_mode(on: boolean): void;
+
+export function set_gains(gains: Uint8Array | number[]): void;
+
+export function start(): void;
+
+export function start_window(): void;
+
 export function version(): string;
+
+export function waveform(bytes: Uint8Array | number[]): Uint8Array;
 
 export class wbg_rayon_PoolBuilder {
     private constructor();
@@ -52,26 +64,42 @@ export interface InitOutput {
     readonly audreoutput_swaps: (a: number, b: number) => void;
     readonly audreoutput_too_short: (a: number) => number;
     readonly initThreadPool: (a: number) => any;
+    readonly set_bytes: (a: number, b: number, c: number) => void;
+    readonly set_dark_mode: (a: number, b: number) => void;
+    readonly set_gains: (a: number, b: number, c: number) => void;
+    readonly start: () => void;
+    readonly start_window: (a: number) => void;
     readonly version: (a: number) => void;
+    readonly waveform: (a: number, b: number, c: number) => void;
     readonly wbg_rayon_poolbuilder_build: (a: number) => void;
     readonly wbg_rayon_poolbuilder_mainJS: (a: number) => any;
     readonly wbg_rayon_poolbuilder_numThreads: (a: number) => number;
     readonly wbg_rayon_poolbuilder_receiver: (a: number) => number;
     readonly wbg_rayon_start_worker: (a: number) => void;
-    readonly __wasm_bindgen_func_elem_5135: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_5138: (a: number, b: number, c: any, d: any) => void;
-    readonly __wasm_bindgen_func_elem_813: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_813_23: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_813_24: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_5137: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_815: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1590: (a: number, b: number, c: any, d: any) => void;
+    readonly __wasm_bindgen_func_elem_2048: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_2048_38: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_2048_39: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_6847: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_6850: (a: number, b: number, c: any, d: any) => void;
+    readonly __wasm_bindgen_func_elem_1588: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1588_30: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1588_31: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1588_32: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1588_34: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1588_35: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1588_36: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1588_37: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_2050: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_6849: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1587: (a: number, b: number) => void;
     readonly memory: WebAssembly.Memory;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number, b: number, c: number) => void;
-    readonly __wbindgen_export4: (a: number) => void;
-    readonly __wbindgen_export5: () => number;
+    readonly __wbindgen_export4: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
+    readonly __wbindgen_export5: (a: number) => void;
     readonly __wbindgen_export6: (a: number, b: number) => void;
     readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
     readonly __wbindgen_export7: (a: number) => void;
