@@ -54,7 +54,7 @@ fn get_gains(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
     let mut decoder = symphonia::default::get_codecs()
         .make_audio_decoder(&params, &AudioDecoderOptions::default())?;
 
-    let mut samples: Vec<f32> = Vec::new();
+    let mut frames: Vec<f32> = Vec::new();
     let mut scratch: Vec<f32> = Vec::new();
 
     loop {
@@ -71,17 +71,16 @@ fn get_gains(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
             Ok(decoded) => {
                 scratch.clear();
                 decoded.copy_to_vec_interleaved(&mut scratch);
-                samples.extend_from_slice(&scratch);
+                frames.extend(
+                    scratch
+                        .chunks(channels)
+                        .map(|f| f.iter().fold(0.0_f32, |m, s| m.max(s.abs()))),
+                );
             }
             Err(Error::DecodeError(_)) | Err(Error::IoError(_)) => continue,
             Err(e) => return Err(e.into()),
         }
     }
-
-    let frames: Vec<f32> = samples
-        .chunks(channels)
-        .map(|f| f.iter().fold(0.0_f32, |m, s| m.max(s.abs())))
-        .collect();
 
     let max = frames.iter().cloned().fold(0.0_f32, f32::max);
     if max == 0.0 {
@@ -1368,6 +1367,7 @@ pub fn run_app() -> anyhow::Result<()> {
     #[cfg(target_arch = "wasm32")]
     {
         console_log::init_with_level(log::Level::Info).unwrap_throw();
+        console_error_panic_hook::set_once();
     }
 
     let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;

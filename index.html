@@ -172,8 +172,8 @@
             </picture>
         </h1>
 
-        <input type="file" id="file" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,.wma,.aiff,.aif,audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/flac,audio/x-flac,audio/x-ms-wma,audio/aiff,audio/x-aiff" hidden>
-        <input type="file" id="target" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,.wma,.aiff,.aif,audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/flac,audio/x-flac,audio/x-ms-wma,audio/aiff,audio/x-aiff" hidden>
+        <input type="file" id="file" accept=".mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.wma,.aiff,.aif,audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/opus,audio/flac,audio/x-flac,audio/x-ms-wma,audio/aiff,audio/x-aiff" hidden>
+        <input type="file" id="target" accept=".mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.wma,.aiff,.aif,audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/opus,audio/flac,audio/x-flac,audio/x-ms-wma,audio/aiff,audio/x-aiff" hidden>
 
         <div class="row">
             <span>File</span>
@@ -244,33 +244,132 @@
 
         let file = null;
         let target = null;
+        let fileSrc = null;
+        let targetSrc = null;
         let ready = false;
         let outputUrl = null;
 
         const worker = new Worker("./worker.js", { type: "module" });
 
+        function isOpus(buf) {
+            const head = new Uint8Array(buf, 0, Math.min(4096, buf.byteLength));
+            return new TextDecoder("latin1").decode(head).includes("OpusHead");
+        }
+
+        function toWav(samples, channels, rate) {
+            const dataSize = samples.length * 2;
+            const buffer = new ArrayBuffer(44 + dataSize);
+            const view = new DataView(buffer);
+            const write = (offset, str) => {
+                for (let i = 0; i < str.length; i++)
+                    view.setUint8(offset + i, str.charCodeAt(i));
+            };
+
+            write(0, "RIFF");
+            view.setUint32(4, 36 + dataSize, true);
+            write(8, "WAVE");
+            write(12, "fmt ");
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true);
+            view.setUint16(22, channels, true);
+            view.setUint32(24, rate, true);
+            view.setUint32(28, rate * channels * 2, true);
+            view.setUint16(32, channels * 2, true);
+            view.setUint16(34, 16, true);
+            write(36, "data");
+            view.setUint32(40, dataSize, true);
+
+            for (let i = 0; i < samples.length; i++)
+                view.setInt16(44 + i * 2, samples[i], true);
+
+            return buffer;
+        }
+
+        async function opusToWav(buf) {
+            const ctx = new OfflineAudioContext(2, 1, 48000);
+            let audio;
+            try {
+                audio = await ctx.decodeAudioData(buf.slice(0));
+            } catch {
+                throw new Error("This browser could not decode the Opus file.");
+            }
+
+            const ch = audio.numberOfChannels;
+            const n = audio.length;
+            const pcm = new Int16Array(n * ch);
+
+            for (let c = 0; c < ch; c++) {
+                const d = audio.getChannelData(c);
+                for (let i = 0; i < n; i++) {
+                    const s = Math.max(-1, Math.min(1, d[i]));
+                    pcm[i * ch + c] = s < 0 ? s * 32768 : s * 32767;
+                }
+            }
+
+            return toWav(pcm, ch, audio.sampleRate);
+        }
+
+        async function prepare(f) {
+            const buf = await f.arrayBuffer();
+            const ext = f.name.split(".").pop();
+
+            if (!isOpus(buf))
+                return { blob: f, ext };
+
+            const wav = await opusToWav(buf);
+            return { blob: new Blob([wav], { type: "audio/wav" }), ext: "wav" };
+        }
+
         $("selectFile").onclick = () => $("file").click();
         $("selectTarget").onclick = () => $("target").click();
 
         function update() {
-            $("run").disabled = !file || !target || !ready;
+            $("run").disabled = !fileSrc || !targetSrc || !ready;
         }
 
         $("file").onchange = async e => {
-            file = e.target.files[0] || null;
-            $("fileName").textContent = file?.name || "No file selected";
+            const f = e.target.files[0] || null;
+            file = f;
+            fileSrc = null;
+            $("fileName").textContent = f?.name || "No file selected";
             update();
 
-            if (!file) return;
+            if (!f) return;
 
-            const buf = await file.arrayBuffer();
-            worker.postMessage({ type: "waveform", threads: THREADS, file: buf }, [buf]);
+            try {
+                const src = await prepare(f);
+                if (file !== f) return;
+                fileSrc = src;
+                update();
+
+                const buf = await src.blob.arrayBuffer();
+                worker.postMessage({ type: "waveform", threads: THREADS, file: buf }, [buf]);
+            } catch (err) {
+                console.error(err);
+                $("output").textContent = err.message || String(err);
+                update();
+            }
         };
 
-        $("target").onchange = e => {
-            target = e.target.files[0] || null;
-            $("targetName").textContent = target?.name || "No target selected";
+        $("target").onchange = async e => {
+            const t = e.target.files[0] || null;
+            target = t;
+            targetSrc = null;
+            $("targetName").textContent = t?.name || "No target selected";
             update();
+
+            if (!t) return;
+
+            try {
+                const src = await prepare(t);
+                if (target !== t) return;
+                targetSrc = src;
+                update();
+            } catch (err) {
+                console.error(err);
+                $("output").textContent = err.message || String(err);
+                update();
+            }
         };
 
         worker.onmessage = ({ data }) => {
@@ -345,8 +444,8 @@
                     throw new Error("Percent must be between 0 and 100.");
 
                 const [f, t] = await Promise.all([
-                    file.arrayBuffer(),
-                    target.arrayBuffer()
+                    fileSrc.blob.arrayBuffer(),
+                    targetSrc.blob.arrayBuffer()
                 ]);
 
                 worker.postMessage({
@@ -354,8 +453,8 @@
                     threads: THREADS,
                     file: f,
                     target: t,
-                    fileExt: file.name.split(".").pop(),
-                    targetExt: target.name.split(".").pop(),
+                    fileExt: fileSrc.ext,
+                    targetExt: targetSrc.ext,
                     chunk,
                     maxIterations,
                     percent

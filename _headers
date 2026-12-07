@@ -2,5 +2,7 @@
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
 
+/worker.js
+  Cache-Control: no-cache
 /pkg/*
   Cache-Control: no-cache
