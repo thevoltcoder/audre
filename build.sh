@@ -1,5 +1,5 @@
 wasm-pack build --target web --release --no-opt
-rm pkg/.gitignore
+rm -f pkg/.gitignore pkg/README* pkg/LICENSE*
 echo 'Running wasm-opt...'
 wasm-opt pkg/audre_bg.wasm --enable-threads --enable-bulk-memory --enable-mutable-globals --enable-nontrapping-float-to-int -Os -o pkg/audre_bg.wasm
 echo 'Updating tpl.html...'
