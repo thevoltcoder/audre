@@ -517,6 +517,7 @@ impl AudioData {
             .collect()
     }
 
+    #[cfg_attr(not(target_arch = "wasm32"), allow(unused))]
     fn envelope(&self, ms: u32) -> Vec<u8> {
         let ch = self.channels;
         let frames = (self.rate as usize * ms as usize / 1000).max(1);

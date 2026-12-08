@@ -1,3 +1,6 @@
+#![cfg(feature = "gpu")]
+#![cfg_attr(not(target_arch = "wasm32"), allow(unused))]
+
 use super::*;
 use anyhow::Context;
 use std::{collections::VecDeque, future::Future, io::Cursor, sync::Arc};
