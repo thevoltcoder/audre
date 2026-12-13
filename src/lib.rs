@@ -134,12 +134,21 @@ mod wasm_api {
                     None => JsValue::UNDEFINED,
                 };
 
-                let _ = f.call4(
+                let order_js = match &p.order {
+                    Some(o) => {
+                        let v: Vec<u32> = o.iter().map(|&i| i as u32).collect();
+                        js_sys::Uint32Array::from(&v[..]).into()
+                    }
+                    None => JsValue::UNDEFINED,
+                };
+
+                let _ = f.call5(
                     &JsValue::NULL,
                     &JsValue::from_f64(p.iterations as f64),
                     &JsValue::from_f64(p.accuracy as f64),
                     &JsValue::from_f64(p.swap_ct as f64),
                     &gains,
+                    &order_js,
                 );
             }
         };

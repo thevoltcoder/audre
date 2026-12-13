@@ -1,6 +1,6 @@
 [package]
 name = "audre"
-version = "0.5.3"
+version = "0.6.0-beta"
 edition = "2024"
 license = "MIT"
 
@@ -39,6 +39,7 @@ rayon = "1.12.0"
 rubato = { version = "5.1.0", default-features = false, features = ["fft_resampler"] }
 rustfft = "6.4.1"
 symphonia = { version = "0.6.1", features = ["all"] }
+web-time = "1.1.0"
 winit = "0.30.13"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

@@ -50,25 +50,6 @@ async function hasGpu() {
     }
 }
 
-let lastPost = 0;
-let pendingGains = null;
-
-function onProgress(iterations, accuracy, swap_ct, gains) {
-    if (gains) pendingGains = gains;
-
-    const now = performance.now();
-    if (now - lastPost < 100) return;
-    lastPost = now;
-
-    const g = pendingGains;
-    pendingGains = null;
-
-    self.postMessage(
-        { type: "progress", iterations, accuracy, swap_ct, gains: g },
-        g ? [g.buffer] : []
-    );
-}
-
 self.onmessage = async ({ data }) => {
     try {
         if (data.type === "init") {
@@ -88,11 +69,15 @@ self.onmessage = async ({ data }) => {
                 data.maxIterations,
                 data.percent,
                 useGpu,
-                (iterations, accuracy, swap_ct, gains) =>
+                (iterations, accuracy, swap_ct, gains, order) => {
+                    const transfer = [];
+                    if (gains) transfer.push(gains.buffer);
+                    if (order) transfer.push(order.buffer);
                     self.postMessage(
-                        { type: "progress", iterations, accuracy, swap_ct, gains },
-                        gains ? [gains.buffer] : []
-                    )
+                        { type: "progress", iterations, accuracy, swap_ct, gains, order },
+                        transfer
+                    );
+                }
             );
 
             const samples = result.samples;

@@ -27,9 +27,13 @@ export function set_dark_mode(on: boolean): void;
 
 export function set_gains(gains: Uint8Array | number[]): void;
 
+export function set_move(order: Uint32Array | number[], gains: Uint8Array | number[]): void;
+
 export function start(): void;
 
 export function start_window(): void;
+
+export function swap_duration(): number;
 
 export function version(): string;
 
@@ -67,8 +71,10 @@ export interface InitOutput {
     readonly set_bytes: (a: number, b: number, c: number) => void;
     readonly set_dark_mode: (a: number, b: number) => void;
     readonly set_gains: (a: number, b: number, c: number) => void;
+    readonly set_move: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly start: () => void;
     readonly start_window: (a: number) => void;
+    readonly swap_duration: () => number;
     readonly version: (a: number) => void;
     readonly waveform: (a: number, b: number, c: number) => void;
     readonly wbg_rayon_poolbuilder_build: (a: number) => void;
@@ -76,23 +82,23 @@ export interface InitOutput {
     readonly wbg_rayon_poolbuilder_numThreads: (a: number) => number;
     readonly wbg_rayon_poolbuilder_receiver: (a: number) => number;
     readonly wbg_rayon_start_worker: (a: number) => void;
-    readonly __wasm_bindgen_func_elem_1591: (a: number, b: number, c: any, d: any) => void;
-    readonly __wasm_bindgen_func_elem_2049: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_2049_38: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_2049_39: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_6826: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_6829: (a: number, b: number, c: any, d: any) => void;
-    readonly __wasm_bindgen_func_elem_1589: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_1589_30: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_1589_31: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_1589_32: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_1589_34: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_1589_35: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_1589_36: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_1589_37: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_2051: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_6828: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_1588: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_1611: (a: number, b: number, c: any, d: any) => void;
+    readonly __wasm_bindgen_func_elem_2061: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_2061_40: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_2061_41: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_6859: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_6862: (a: number, b: number, c: any, d: any) => void;
+    readonly __wasm_bindgen_func_elem_1609: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1609_32: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1609_33: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1609_34: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1609_36: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1609_37: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1609_38: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1609_39: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_2063: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_6861: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_1608: (a: number, b: number) => void;
     readonly memory: WebAssembly.Memory;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;

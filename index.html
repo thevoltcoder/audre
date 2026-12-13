@@ -220,7 +220,7 @@
     </footer>
 
     <script type="module">
-        import init, { start_window, set_bytes, set_gains, set_dark_mode } from "./pkg/audre.js";
+        import init, { start_window, set_bytes, set_gains, set_move, set_dark_mode, swap_duration } from "./pkg/audre.js";
 
         await init();
         start_window();
@@ -238,6 +238,8 @@
         let targetSrc = null;
         let ready = false;
         let outputUrl = null;
+        let lastMove = 0;
+        let finalTimer = null;
 
         const worker = new Worker("./worker.js", { type: "module" });
 
@@ -372,34 +374,58 @@
                 update();
             } else if (data.type === "progress") {
                 $("output").textContent = `Processing... ${Math.round(data.accuracy * 100) / 100}% match, ${data.iterations} iterations, ${data.swap_ct} swaps`;
-                if (data.gains) {
-                    try { set_gains(data.gains); } catch (err) { console.error(err); }
+                if (data.order && data.gains) {
+                    try {
+                        if (data.order && data.gains) {
+                            try {
+                                set_move(new Uint32Array(data.order), data.gains);
+                                lastMove = performance.now();
+                            } catch (err) {
+                                console.error(err);
+                            }
+                        }
+                    } catch (err) {
+                        console.error(err);
+                    }
                 }
             } else if (data.type === "gains") {
-                try { set_gains(data.gains); } catch (err) { console.error(err); }
-            }else if (data.type === "done") {
+                try {
+                    set_gains(data.gains);
+                } catch (err) {
+                    console.error(err);
+                }
+            } else if (data.type === "done") {
+                const wav = new Uint8Array(data.wav);
+                const s = data.stats;
                 const url = URL.createObjectURL(new Blob([data.wav], { type: "audio/wav" }));
 
-                const audio = document.createElement("audio");
-                audio.controls = true;
-                audio.src = url;
-                audio.style.width = "100%";
-                $("output").replaceChildren(audio);
+                clearTimeout(finalTimer);
+                finalTimer = setTimeout(() => {
+                    try {
+                        set_bytes(wav);
+                    } catch (err) {
+                        console.error(err);
+                    }
 
-                if (outputUrl)
-                    URL.revokeObjectURL(outputUrl);
+                    const audio = document.createElement("audio");
+                    audio.controls = true;
+                    audio.src = url;
+                    audio.style.width = "100%";
+                    $("output").replaceChildren(audio);
 
-                outputUrl = url;
+                    if (outputUrl)
+                        URL.revokeObjectURL(outputUrl);
 
-                const s = data.stats;
-                $("stats").innerHTML = `
-                    <p>Accuracy: ${Math.round(s.end * 100) / 100}%</p>
-                    <p>Iterations: ${s.iterations}</p>
-                    <p>Swaps: ${s.swap_count}</p>
-                    ${s.too_short ? "<p>Warning: input file is shorter than target file</p>" : ""}
-                `;
-                set_bytes(new Uint8Array(data.wav));
-                update();
+                    outputUrl = url;
+
+                    $("stats").innerHTML = `
+                        <p>Accuracy: ${Math.round(s.end * 100) / 100}%</p>
+                        <p>Iterations: ${s.iterations}</p>
+                        <p>Swaps: ${s.swap_count}</p>
+                        ${s.too_short ? "<p>Warning: input file is shorter than target file</p>" : ""}
+                    `;
+                    update();
+                }, Math.max(0, lastMove + swap_duration() * 2000 - performance.now()));
             } else if (data.type === "error") {
                 console.error(data.error);
                 $("output").textContent = data.error;
@@ -418,6 +444,7 @@
             $("run").disabled = true;
             $("output").textContent = "Processing... 0%";
             $("stats").replaceChildren();
+            clearTimeout(finalTimer);
 
             try {
                 const chunk = Number($("chunk").value);
