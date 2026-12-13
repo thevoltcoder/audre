@@ -28,6 +28,8 @@ const INITIAL_ROUNDS: u32 = 8;
 const WORK_PER_SUBMIT: u64 = 1 << 25;
 const ORDER_EVERY: u64 = 4;
 
+const FULL_SCALE: f32 = 1.0;
+
 fn get_gains(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
     let cursor = Cursor::new(bytes.to_vec());
     let mss = MediaSourceStream::new(Box::new(cursor), Default::default());
@@ -92,7 +94,7 @@ fn get_gains(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
 
     Ok(frames
         .iter()
-        .map(|f| ((f / max) * 255.0).round() as u8)
+        .map(|f| ((f / FULL_SCALE).clamp(0.0, 1.0) * 255.0).round() as u8)
         .collect())
 }
 
