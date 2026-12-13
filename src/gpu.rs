@@ -1218,11 +1218,8 @@ impl State {
     }
 
     fn apply_final(&mut self, order: Vec<u32>, gains: Vec<u8>) {
-        self.bar_values = bars(&gains, self.config.width as usize);
         self.shown_order = order;
         self.gains = Some(gains);
-        self.bars_dirty = true;
-        self.sync_gpu_buffer();
     }
 
     pub fn set_move(&mut self, order: Vec<u32>, gains: Vec<u8>) {
@@ -1234,37 +1231,40 @@ impl State {
     }
 
     fn start_motion(&mut self, order: Vec<u32>, gains: Vec<u8>) {
-        let n = order.len();
         let count = self.bar_values.len();
-        if n == 0 || count == 0 {
+        let n = order.len();
+
+        if count == 0 || n == 0 {
             self.apply_final(order, gains);
             return;
         }
+
         if self.shown_order.len() != n {
             self.shown_order = (0..n as u32).collect();
         }
 
-        let mut inv = vec![0u32; n];
-        for (p, &o) in order.iter().enumerate() {
-            if (o as usize) < n {
-                inv[o as usize] = p as u32;
+        let mut inverse = vec![0usize; n];
+
+        for (i, &value) in order.iter().enumerate() {
+            if (value as usize) < n {
+                inverse[value as usize] = i;
             }
         }
 
         let dest: Vec<u32> = (0..count)
             .map(|b| {
-                let c = (((2 * b + 1) * n) / (2 * count)).min(n - 1);
-                let d = inv
-                    .get(self.shown_order[c] as usize)
-                    .copied()
-                    .unwrap_or(c as u32) as usize;
-                (d * count / n).min(count - 1) as u32
+                let chunk = (b as u64 * n as u64 / count as u64) as usize;
+                let original = self.shown_order[chunk] as usize;
+                let destination = inverse[original];
+
+                ((destination as u64 * count as u64 / n as u64).min((count - 1) as u64)) as u32
             })
             .collect();
 
         self.flush_bars();
 
         let needed = count as u64 * 4;
+
         if needed > self.dest_buffer.size() {
             self.dest_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Dest Buffer"),
@@ -1273,9 +1273,12 @@ impl State {
                 mapped_at_creation: false,
             });
         }
+
         self.queue
             .write_buffer(&self.dest_buffer, 0, bytemuck::cast_slice(&dest));
+
         self.dest_bind_group = make_dest_group(&self.device, &self.dest_layout, &self.dest_buffer);
+
         self.write_move(0.0, true);
 
         self.motion = Some(Motion {
@@ -1290,7 +1293,7 @@ impl State {
         let Some(gains) = &self.gains else {
             return;
         };
-        self.bar_values = bars(gains, self.config.width as usize);
+        self.bar_values = bars(&gains, self.config.width as usize);
         self.bars_dirty = true;
     }
 

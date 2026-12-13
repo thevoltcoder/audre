@@ -46,15 +46,21 @@ fn vs_main(
 
     if (move_settings.act != 0u && ii < arrayLength(&dest)) {
         let d = dest[ii];
+
         if (d != ii) {
             t = clamp(move_settings.time, 0.0, 1.0);
-            coords = mix(coords, get_coords(d, vi, count, level), ease_out(t));
+            coords = mix(
+                coords,
+                get_coords(d, vi, count, level),
+                ease_out(t)
+            );
         }
     }
 
     var out: VsOut;
     out.pos = vec4<f32>(coords.x, coords.y, 0.0, 1.0);
     out.t = t;
+
     return out;
 }
 
