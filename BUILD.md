@@ -60,8 +60,8 @@
    cargo install miniserve
    ```
 
-2. Serve with the required headers:
+2. Serve with the required headers, optionally with a port (defaulting to 8080):
 
    ```sh
-   ./serve.sh
+   ./serve.sh <PORT>
    ```

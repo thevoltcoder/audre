@@ -1253,7 +1253,7 @@ impl State {
 
         let dest: Vec<u32> = (0..count)
             .map(|b| {
-                let c = b * n / count;
+                let c = (((2 * b + 1) * n) / (2 * count)).min(n - 1);
                 let d = inv
                     .get(self.shown_order[c] as usize)
                     .copied()

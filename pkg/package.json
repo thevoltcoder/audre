@@ -1,13 +1,12 @@
 {
   "name": "audre",
   "type": "module",
-  "version": "0.6.0-beta",
+  "version": "0.6.1-beta",
   "license": "MIT",
   "files": [
     "audre_bg.wasm",
     "audre.js",
-    "audre.d.ts",
-    "snippets"
+    "audre.d.ts"
   ],
   "main": "audre.js",
   "types": "audre.d.ts",
