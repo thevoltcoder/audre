@@ -4,8 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>audre</title>
-    <link rel="icon" href="/audreb.svg" media="(prefers-color-scheme: light)">
-    <link rel="icon" href="/audrew.svg" media="(prefers-color-scheme: dark)">
     <style>
         :root {
             color-scheme: light dark;
@@ -13,6 +11,7 @@
             --fg: #111;
             --muted: #666;
             --line: #ccc;
+            --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
         }
 
         @media (prefers-color-scheme: dark) {
@@ -42,13 +41,8 @@
 
         h1 {
             margin: 0 0 2rem;
-            line-height: 0;
-        }
-
-        h1 img {
-            display: block;
-            width: 6rem;
-            height: 6rem;
+            font: 600 1.5rem/1.2 var(--mono);
+            letter-spacing: -0.02em;
         }
 
         h3 {
@@ -100,7 +94,7 @@
         input[type="number"] {
             width: 8rem;
             border-color: var(--line);
-            font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+            font-family: var(--mono);
             font-size: 0.9rem;
         }
 
@@ -137,7 +131,7 @@
 
         #stats {
             margin-top: 0.75rem;
-            font: 0.9rem ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+            font: 0.9rem var(--mono);
         }
 
         #stats p { margin: 0.1rem 0; }
@@ -165,12 +159,7 @@
 </head>
 <body>
     <main>
-        <h1>
-            <picture>
-                <source srcset="audrew.svg" media="(prefers-color-scheme: dark)">
-                <img src="audreb.svg" alt="audre" width="96" height="96">
-            </picture>
-        </h1>
+        <h1>audre</h1>
 
         <input type="file" id="file" accept=".mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.wma,.aiff,.aif,audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/opus,audio/flac,audio/x-flac,audio/x-ms-wma,audio/aiff,audio/x-aiff" hidden>
         <input type="file" id="target" accept=".mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.wma,.aiff,.aif,audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/opus,audio/flac,audio/x-flac,audio/x-ms-wma,audio/aiff,audio/x-aiff" hidden>
@@ -222,8 +211,8 @@
     <footer>
         <a href="https://github.com/thevoltcoder/audre" target="_blank" rel="noopener noreferrer" aria-label="GitHub" class="gh">
             <picture>
-                <source srcset="ghw.svg" media="(prefers-color-scheme: dark)">
-                <img src="ghb.svg" alt="GitHub" width="20" height="20">
+                <source srcset="assets/ghw.svg" media="(prefers-color-scheme: dark)">
+                <img src="assets/ghb.svg" alt="GitHub" width="20" height="20">
             </picture>
         </a>
         &middot; <span id="version"></span> &middot; <a href="tpl.html">Third party licenses</a>
