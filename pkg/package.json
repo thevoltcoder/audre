@@ -1,7 +1,7 @@
 {
   "name": "audre",
   "type": "module",
-  "version": "0.6.2-beta",
+  "version": "0.6.0-alpha.3",
   "license": "MIT",
   "files": [
     "audre_bg.wasm",
