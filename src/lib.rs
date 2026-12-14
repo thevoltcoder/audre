@@ -466,7 +466,9 @@ impl AudioData {
                     scratch.clear();
                     decoded.copy_to_vec_interleaved(&mut scratch);
 
-                    bytes.reserve(scratch.len() * 2);
+                    bytes
+                        .try_reserve(scratch.len() * 2)
+                        .map_err(|_| anyhow::anyhow!("file too big"))?;
 
                     for sample in &scratch {
                         bytes.extend_from_slice(&sample.to_le_bytes());

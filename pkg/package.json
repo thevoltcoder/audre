@@ -6,7 +6,8 @@
   "files": [
     "audre_bg.wasm",
     "audre.js",
-    "audre.d.ts"
+    "audre.d.ts",
+    "snippets"
   ],
   "main": "audre.js",
   "types": "audre.d.ts",

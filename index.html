@@ -222,6 +222,8 @@
     <script type="module">
         import init, { start_window, set_bytes, set_gains, set_move, set_dark_mode, swap_duration } from "./pkg/audre.js";
 
+        const MAX_BYTES = 150 * 1024 * 1024;
+
         await init();
         start_window();
 
@@ -304,6 +306,9 @@
         async function prepare(f) {
             const buf = await f.arrayBuffer();
             const ext = f.name.split(".").pop();
+
+            if (f.size > MAX_BYTES)
+                throw new Error(`File too big (max ${MAX_BYTES / 1048576} MB).`);
 
             if (!isOpus(buf))
                 return { blob: f, ext };

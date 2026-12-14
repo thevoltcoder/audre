@@ -27,7 +27,6 @@ const MAX_ROUNDS: u32 = 512;
 const INITIAL_ROUNDS: u32 = 8;
 const WORK_PER_SUBMIT: u64 = 1 << 25;
 const ORDER_EVERY: u64 = 4;
-const FULL_SCALE: f32 = 1.0;
 const SWAP_DURATION: f32 = 0.5;
 const COLOR_C0: [f32; 3] = [0.10, 0.35, 0.90];
 const COLOR_C1: [f32; 3] = [0.90, 0.20, 0.60];
@@ -79,9 +78,8 @@ fn make_dest_group(
     })
 }
 
-fn get_gains(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
-    let cursor = Cursor::new(bytes.to_vec());
-    let mss = MediaSourceStream::new(Box::new(cursor), Default::default());
+fn get_gains(bytes: Vec<u8>) -> anyhow::Result<Vec<u8>> {
+    let mss = MediaSourceStream::new(Box::new(Cursor::new(bytes)), Default::default());
 
     let mut format = symphonia::default::get_probe().probe(
         &Hint::new(),
@@ -108,7 +106,7 @@ fn get_gains(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
     let mut decoder = symphonia::default::get_codecs()
         .make_audio_decoder(&params, &AudioDecoderOptions::default())?;
 
-    let mut frames: Vec<f32> = Vec::new();
+    let mut frames: Vec<u8> = Vec::new();
     let mut scratch: Vec<f32> = Vec::new();
 
     loop {
@@ -125,26 +123,20 @@ fn get_gains(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
             Ok(decoded) => {
                 scratch.clear();
                 decoded.copy_to_vec_interleaved(&mut scratch);
-                frames.extend(
-                    scratch
-                        .chunks(channels)
-                        .map(|f| f.iter().fold(0.0_f32, |m, s| m.max(s.abs()))),
-                );
+                frames
+                    .try_reserve(scratch.len() / channels)
+                    .map_err(|_| anyhow::anyhow!("file too big"))?;
+                frames.extend(scratch.chunks(channels).map(|f| {
+                    let p = f.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
+                    (p.clamp(0.0, 1.0) * 255.0).round() as u8
+                }));
             }
             Err(Error::DecodeError(_)) | Err(Error::IoError(_)) => continue,
             Err(e) => return Err(e.into()),
         }
     }
 
-    let max = frames.iter().cloned().fold(0.0_f32, f32::max);
-    if max == 0.0 {
-        return Ok(vec![0; frames.len()]);
-    }
-
-    Ok(frames
-        .iter()
-        .map(|f| ((f / FULL_SCALE).clamp(0.0, 1.0) * 255.0).round() as u8)
-        .collect())
+    Ok(frames)
 }
 
 fn bars(gains: &[u8], count: usize) -> Vec<u32> {
@@ -840,7 +832,7 @@ mod wasm {
 
     #[wasm_bindgen]
     pub fn waveform(bytes: Vec<u8>) -> Result<Vec<u8>, JsError> {
-        get_gains(&bytes).map_err(|e| JsError::new(&format!("{e:#}")))
+        get_gains(bytes).map_err(|e| JsError::new(&format!("{e:#}")))
     }
 
     #[wasm_bindgen]
@@ -1155,7 +1147,7 @@ impl State {
     }
 
     pub fn set_bytes(&mut self, bytes: &[u8]) -> anyhow::Result<()> {
-        let g = get_gains(bytes)?;
+        let g = get_gains(bytes.to_vec())?;
         self.cancel_motion();
         self.shown_order.clear();
         self.gains = Some(g);
