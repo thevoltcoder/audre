@@ -395,7 +395,7 @@
                 }
             } else if (data.type === "gains") {
                 try {
-                    set_gains(data.gains);
+                    set_gains(new Uint8Array(data.gains));
                 } catch (err) {
                     console.error(err);
                 }

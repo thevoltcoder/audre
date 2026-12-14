@@ -9,7 +9,11 @@ struct MoveSettings {
 }
 @group(2) @binding(0) var<uniform> move_settings: MoveSettings;
 
-@group(3) @binding(0) var<storage, read> dest: array<u32>;
+struct BarLayout {
+    position: u32,
+    destination: u32,
+}
+@group(3) @binding(0) var<storage, read> layout_data: array<BarLayout>;
 
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
@@ -18,7 +22,7 @@ struct VsOut {
 
 var<private> corners = array<vec2<f32>, 6>(
     vec2(0.0, -1.0), vec2(1.0, -1.0), vec2(0.0, 1.0),
-    vec2(0.0, 1.0),  vec2(1.0, -1.0), vec2(1.0, 1.0),
+    vec2(0.0, 1.0), vec2(1.0, -1.0), vec2(1.0, 1.0),
 );
 
 fn get_coords(slot: u32, vi: u32, count: f32, level: f32) -> vec2<f32> {
@@ -40,27 +44,19 @@ fn vs_main(
 ) -> VsOut {
     let count = f32(arrayLength(&gains));
     let level = f32(gains[ii]) / 255.0;
-
-    var coords = get_coords(ii, vi, count, level);
+    let source_slot = layout_data[ii].position;
+    let destination = layout_data[ii].destination;
+    var coords = get_coords(source_slot, vi, count, level);
     var t = -1.0;
 
-    if (move_settings.act != 0u && ii < arrayLength(&dest)) {
-        let d = dest[ii];
-
-        if (d != ii) {
-            t = clamp(move_settings.time, 0.0, 1.0);
-            coords = mix(
-                coords,
-                get_coords(d, vi, count, level),
-                ease_out(t)
-            );
-        }
+    if (move_settings.act != 0u && destination != source_slot) {
+        t = clamp(move_settings.time, 0.0, 1.0);
+        coords = mix(coords, get_coords(destination, vi, count, level), ease_out(t));
     }
 
     var out: VsOut;
     out.pos = vec4<f32>(coords.x, coords.y, 0.0, 1.0);
     out.t = t;
-
     return out;
 }
 

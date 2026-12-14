@@ -61,6 +61,7 @@ struct Motion {
     started: Instant,
     order: Vec<u32>,
     gains: Vec<u8>,
+    positions: Vec<u32>,
 }
 
 fn make_dest_group(
@@ -868,9 +869,10 @@ pub struct State {
     dm_bind_group: wgpu::BindGroup,
     move_buffer: wgpu::Buffer,
     move_bind_group: wgpu::BindGroup,
-    dest_buffer: wgpu::Buffer,
     dest_layout: wgpu::BindGroupLayout,
     dest_bind_group: wgpu::BindGroup,
+    positions: Vec<u32>,
+    positions_buffer: wgpu::Buffer,
     queued: Option<(Vec<u32>, Vec<u8>)>,
     shown_order: Vec<u32>,
     motion: Option<Motion>,
@@ -1041,14 +1043,14 @@ impl State {
             }],
         });
 
-        let dest_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Dest Buffer"),
-            contents: bytemuck::cast_slice(&[0u32; 4]),
+        let positions_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Position Layout Buffer"),
+            contents: bytemuck::cast_slice(&[0u32; 8]),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         });
 
         let dest_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("Dest Layout"),
+            label: Some("Position Layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::VERTEX,
@@ -1061,7 +1063,7 @@ impl State {
             }],
         });
 
-        let dest_bind_group = make_dest_group(&device, &dest_layout, &dest_buffer);
+        let dest_bind_group = make_dest_group(&device, &dest_layout, &positions_buffer);
 
         let render_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1133,9 +1135,10 @@ impl State {
             gains_bind_group,
             move_buffer,
             move_bind_group,
-            dest_buffer,
             dest_layout,
             dest_bind_group,
+            positions: Vec::new(),
+            positions_buffer,
             queued: None,
             shown_order: Vec::new(),
             motion: None,
@@ -1152,6 +1155,7 @@ impl State {
         self.shown_order.clear();
         self.gains = Some(g);
         self.rebuild_bars();
+        self.reset_positions();
         self.sync_gpu_buffer();
         Ok(())
     }
@@ -1161,6 +1165,7 @@ impl State {
         self.shown_order.clear();
         self.gains = Some(gains);
         self.rebuild_bars();
+        self.reset_positions();
         self.sync_gpu_buffer();
     }
 
@@ -1200,10 +1205,61 @@ impl State {
         );
     }
 
+    fn sync_positions(&mut self) {
+        let needed = (self.positions.len() * 2 * std::mem::size_of::<u32>()) as u64;
+        if needed > self.positions_buffer.size() {
+            self.positions_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Position Layout Buffer"),
+                size: needed.next_power_of_two().max(MIN_BUFFER_SIZE),
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.dest_bind_group =
+                make_dest_group(&self.device, &self.dest_layout, &self.positions_buffer);
+        }
+        if !self.positions.is_empty() {
+            let mut layout = Vec::with_capacity(self.positions.len() * 2);
+            for &position in &self.positions {
+                layout.extend_from_slice(&[position, position]);
+            }
+            self.queue
+                .write_buffer(&self.positions_buffer, 0, bytemuck::cast_slice(&layout));
+        }
+    }
+
+    fn sync_dest(&mut self, dest: &[u32]) {
+        let needed = (self.positions.len() * 2 * std::mem::size_of::<u32>()) as u64;
+        if needed > self.positions_buffer.size() {
+            self.positions_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Position Layout Buffer"),
+                size: needed.next_power_of_two().max(MIN_BUFFER_SIZE),
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.dest_bind_group =
+                make_dest_group(&self.device, &self.dest_layout, &self.positions_buffer);
+        }
+        if !dest.is_empty() {
+            let mut layout = Vec::with_capacity(self.positions.len() * 2);
+            for (&position, &destination) in self.positions.iter().zip(dest) {
+                layout.extend_from_slice(&[position, destination]);
+            }
+            self.queue
+                .write_buffer(&self.positions_buffer, 0, bytemuck::cast_slice(&layout));
+        }
+    }
+
+    fn reset_positions(&mut self) {
+        self.positions = (0..self.bar_values.len() as u32).collect();
+        self.sync_positions();
+    }
+
     fn cancel_motion(&mut self) {
         self.queued = None;
         if let Some(m) = self.motion.take() {
             self.write_move(0.0, false);
+            self.positions = m.positions;
+            self.sync_positions();
             self.shown_order = m.order;
             self.gains = Some(m.gains);
         }
@@ -1231,6 +1287,10 @@ impl State {
             return;
         }
 
+        if self.positions.len() != count {
+            self.reset_positions();
+        }
+
         if self.shown_order.len() != n {
             self.shown_order = (0..n as u32).collect();
         }
@@ -1244,32 +1304,16 @@ impl State {
         }
 
         let dest: Vec<u32> = (0..count)
-            .map(|b| {
-                let chunk = (b as u64 * n as u64 / count as u64) as usize;
-                let original = self.shown_order[chunk] as usize;
-                let destination = inverse[original];
-
+            .map(|bar| {
+                let original = (bar as u64 * n as u64 / count as u64) as usize;
+                let destination = inverse[original.min(n - 1)];
                 ((destination as u64 * count as u64 / n as u64).min((count - 1) as u64)) as u32
             })
             .collect();
 
         self.flush_bars();
 
-        let needed = count as u64 * 4;
-
-        if needed > self.dest_buffer.size() {
-            self.dest_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("Dest Buffer"),
-                size: needed.next_power_of_two(),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-        }
-
-        self.queue
-            .write_buffer(&self.dest_buffer, 0, bytemuck::cast_slice(&dest));
-
-        self.dest_bind_group = make_dest_group(&self.device, &self.dest_layout, &self.dest_buffer);
+        self.sync_dest(&dest);
 
         self.write_move(0.0, true);
 
@@ -1277,6 +1321,7 @@ impl State {
             started: Instant::now(),
             order,
             gains,
+            positions: dest,
         });
     }
 
@@ -1329,6 +1374,7 @@ impl State {
             return;
         }
         self.rebuild_bars();
+        self.reset_positions();
         self.sync_gpu_buffer();
     }
 
@@ -1357,6 +1403,8 @@ impl State {
             if t >= 1.0 {
                 let m = self.motion.take().unwrap();
                 let q = self.queued.take();
+                self.positions = m.positions;
+                self.sync_positions();
                 self.write_move(0.0, false);
                 self.apply_final(m.order, m.gains);
                 self.flush_bars();
