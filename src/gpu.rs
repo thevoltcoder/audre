@@ -1303,13 +1303,27 @@ impl State {
             }
         }
 
-        let dest: Vec<u32> = (0..count)
-            .map(|bar| {
-                let original = (bar as u64 * n as u64 / count as u64) as usize;
-                let destination = inverse[original.min(n - 1)];
-                ((destination as u64 * count as u64 / n as u64).min((count - 1) as u64)) as u32
-            })
-            .collect();
+        let mut dest = vec![0u32; count];
+        let mut sorted: Vec<usize> = (0..count).collect();
+
+        sorted.sort_by(|&a, &b| {
+            let ca = a * n / count;
+            let cb = b * n / count;
+
+            let sa = (ca * count).div_ceil(n);
+            let sb = (cb * count).div_ceil(n);
+            let ea = ((ca + 1) * count).div_ceil(n);
+            let eb = ((cb + 1) * count).div_ceil(n);
+
+            let ka = inverse[ca] as f64 + (a - sa) as f64 / (ea - sa) as f64;
+            let kb = inverse[cb] as f64 + (b - sb) as f64 / (eb - sb) as f64;
+
+            ka.total_cmp(&kb)
+        });
+
+        for (slot, bar) in sorted.into_iter().enumerate() {
+            dest[bar] = slot as u32;
+        }
 
         self.flush_bars();
 
