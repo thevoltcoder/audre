@@ -193,6 +193,11 @@
             accent-color: #1a59e6;
             cursor: pointer;
         }
+
+        .acb:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
     </style>
 </head>
 <body>
@@ -309,6 +314,19 @@
     let finalTimer = null;
 
     let worker;
+
+    let noGpu = false;
+    let animChoice = $("disableAnim").checked;
+
+    function syncAnim() {
+      const cpu = noGpu || $("forceCpu").checked;
+      $("disableAnim").disabled = cpu;
+      $("disableAnim").checked = cpu || animChoice;
+    }
+
+    $("forceCpu").onchange = syncAnim;
+    $("disableAnim").onchange = () => animChoice = $("disableAnim").checked;
+    syncAnim();
 
     function startWorker() {
       worker?.terminate();
@@ -446,6 +464,8 @@
     function onMessage({ data }) {
       if (data.type === "ready") {
         ready = true;
+        noGpu = !data.useGpu;
+        syncAnim();
         $("version").textContent = `v${data.version}`;
         $("output").textContent = data.useGpu
           ? "Ready."
