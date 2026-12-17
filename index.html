@@ -319,6 +319,8 @@
     let animChoice = $("disableAnim").checked;
 
     function syncAnim() {
+      $("forceCpu").disabled = noGpu;
+      if (noGpu) $("forceCpu").checked = true;
       const cpu = noGpu || $("forceCpu").checked;
       $("disableAnim").disabled = cpu;
       $("disableAnim").checked = cpu || animChoice;
