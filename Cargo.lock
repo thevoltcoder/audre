@@ -205,7 +205,7 @@ dependencies = [
 
 [[package]]
 name = "audre"
-version = "0.5.3"
+version = "0.6.0-alpha.5"
 dependencies = [
  "anyhow",
  "audioadapter-buffers",
@@ -228,6 +228,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-bindgen-rayon",
  "web-sys",
+ "web-time",
  "wgpu",
  "winit",
 ]

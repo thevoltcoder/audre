@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   width="1024"
+   height="1024"
+   viewBox="0 0 270.93333 270.93333"
+   version="1.1"
+   id="svg1"
+   sodipodi:docname="logo.svg"
+   inkscape:version="1.4.4 (dcaf3e7, 2026-05-05)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns:xlink="http://www.w3.org/1999/xlink"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:document-units="mm"
+     inkscape:zoom="0.71891835"
+     inkscape:cx="591.16588"
+     inkscape:cy="561.25984"
+     inkscape:window-width="1920"
+     inkscape:window-height="1009"
+     inkscape:window-x="1912"
+     inkscape:window-y="-8"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="layer1"
+     showgrid="false">
+    <inkscape:grid
+       id="grid39"
+       units="mm"
+       originx="0"
+       originy="0"
+       spacingx="0.99999999"
+       spacingy="0.99999999"
+       empcolor="#0099e5"
+       empopacity="0.30196078"
+       color="#0099e5"
+       opacity="0.14901961"
+       empspacing="5"
+       enabled="true"
+       visible="false" />
+  </sodipodi:namedview>
+  <defs
+     id="defs1">
+    <linearGradient
+       id="linearGradient48"
+       inkscape:collect="always">
+      <stop
+         style="stop-color:#e63399;stop-opacity:1;"
+         offset="0"
+         id="stop48" />
+      <stop
+         style="stop-color:#1a59e6;stop-opacity:1;"
+         offset="1"
+         id="stop49" />
+    </linearGradient>
+    <linearGradient
+       id="linearGradient42"
+       inkscape:collect="always">
+      <stop
+         style="stop-color:#e63399;stop-opacity:1;"
+         offset="0"
+         id="stop42" />
+      <stop
+         style="stop-color:#1a59e6;stop-opacity:1;"
+         offset="1"
+         id="stop43" />
+    </linearGradient>
+    <linearGradient
+       inkscape:collect="always"
+       xlink:href="#linearGradient42"
+       id="linearGradient43"
+       x1="31.116964"
+       y1="37.658169"
+       x2="239.73834"
+       y2="37.658169"
+       gradientUnits="userSpaceOnUse" />
+    <linearGradient
+       inkscape:collect="always"
+       xlink:href="#linearGradient48"
+       id="linearGradient49"
+       x1="167.44818"
+       y1="97.966629"
+       x2="103.40713"
+       y2="97.966629"
+       gradientUnits="userSpaceOnUse" />
+  </defs>
+  <g
+     inkscape:label="Layer 1"
+     inkscape:groupmode="layer"
+     id="layer1">
+    <path
+       id="path1"
+       style="baseline-shift:baseline;display:inline;overflow:visible;vector-effect:none;enable-background:accumulate;stop-color:#000000;stop-opacity:1;opacity:1;fill-opacity:1;fill:url(#linearGradient43)"
+       d="M 135.46667 37.658167 L 135.46667 71.52535 C 146.94268 71.52535 157.74056 77.331621 166.55676 88.672107 C 174.45308 98.829331 180.11673 113.26868 181.21271 129.66185 L 181.21271 165.69325 L 181.21271 205.44327 L 198.14656 205.44327 C 220.23331 205.44327 239.73834 188.18467 239.73834 165.69325 C 239.73834 149.27062 229.33916 135.63714 215.12899 129.4753 C 213.98894 105.92156 206.1499 84.42482 193.29311 67.886812 C 179.35377 49.956311 158.71442 37.658168 135.46667 37.658167 z M 72.70874 65.490059 C 50.621992 65.490059 31.116968 82.748665 31.116964 105.24009 C 31.116959 121.69381 41.555934 135.34803 55.807446 141.49317 C 56.921622 164.25384 64.350998 185.95213 77.640739 203.04704 C 92.099107 221.64519 113.02321 233.27517 135.46667 233.27517 L 135.46667 199.40798 C 124.56024 199.40798 113.50066 193.9976 104.37709 182.26174 C 96.004988 171.4925 90.493651 156.20953 89.64259 139.885 L 89.64259 105.24009 L 89.64259 65.490059 L 72.70874 65.490059 z " />
+    <path
+       id="path43"
+       style="baseline-shift:baseline;display:inline;overflow:visible;vector-effect:none;enable-background:accumulate;stop-color:#000000;fill-opacity:1;fill:url(#linearGradient49)"
+       d="M 126.96176,97.966632 V 172.96671 H 143.8951 V 97.966632 Z m -23.55463,20.000338 v 34.99993 h 8.46666 8.46667 v -34.99993 h -8.46667 z m 47.1072,0 v 34.99993 h 16.93385 v -34.99993 z" />
+  </g>
+</svg>

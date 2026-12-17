@@ -11,6 +11,7 @@ use symphonia::core::{
     io::MediaSourceStream,
     meta::MetadataOptions,
 };
+use web_time::Instant;
 use wgpu::util::DeviceExt;
 use winit::{
     application::ApplicationHandler,
@@ -21,18 +22,65 @@ use winit::{
 };
 
 const MIN_BUFFER_SIZE: u64 = 16;
-
 const SLOTS: usize = 2;
 const MAX_ROUNDS: u32 = 512;
 const INITIAL_ROUNDS: u32 = 8;
 const WORK_PER_SUBMIT: u64 = 1 << 25;
 const ORDER_EVERY: u64 = 4;
+const SWAP_DURATION: f32 = 0.5;
+const COLOR_C0: [f32; 3] = [0.10, 0.35, 0.90];
+const COLOR_C1: [f32; 3] = [0.90, 0.20, 0.60];
 
-const FULL_SCALE: f32 = 1.0;
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct MoveSettings {
+    time: f32,
+    active: u32,
+    pad0: [f32; 2],
+    c0: [f32; 3],
+    pad1: f32,
+    c1: [f32; 3],
+    pad2: f32,
+}
 
-fn get_gains(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
-    let cursor = Cursor::new(bytes.to_vec());
-    let mss = MediaSourceStream::new(Box::new(cursor), Default::default());
+impl MoveSettings {
+    fn new(time: f32, active: u32) -> Self {
+        Self {
+            time,
+            active,
+            pad0: [0.0; 2],
+            c0: COLOR_C0,
+            pad1: 0.0,
+            c1: COLOR_C1,
+            pad2: 0.0,
+        }
+    }
+}
+
+struct Motion {
+    started: Instant,
+    order: Vec<u32>,
+    gains: Vec<u8>,
+    positions: Vec<u32>,
+}
+
+fn make_dest_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    buffer: &wgpu::Buffer,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("Dest Bind Group"),
+        layout,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: buffer.as_entire_binding(),
+        }],
+    })
+}
+
+fn get_gains(bytes: Vec<u8>) -> anyhow::Result<Vec<u8>> {
+    let mss = MediaSourceStream::new(Box::new(Cursor::new(bytes)), Default::default());
 
     let mut format = symphonia::default::get_probe().probe(
         &Hint::new(),
@@ -59,7 +107,7 @@ fn get_gains(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
     let mut decoder = symphonia::default::get_codecs()
         .make_audio_decoder(&params, &AudioDecoderOptions::default())?;
 
-    let mut frames: Vec<f32> = Vec::new();
+    let mut frames: Vec<u8> = Vec::new();
     let mut scratch: Vec<f32> = Vec::new();
 
     loop {
@@ -76,26 +124,20 @@ fn get_gains(bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
             Ok(decoded) => {
                 scratch.clear();
                 decoded.copy_to_vec_interleaved(&mut scratch);
-                frames.extend(
-                    scratch
-                        .chunks(channels)
-                        .map(|f| f.iter().fold(0.0_f32, |m, s| m.max(s.abs()))),
-                );
+                frames
+                    .try_reserve(scratch.len() / channels)
+                    .map_err(|_| anyhow::anyhow!("file too big"))?;
+                frames.extend(scratch.chunks(channels).map(|f| {
+                    let p = f.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
+                    (p.clamp(0.0, 1.0) * 255.0).round() as u8
+                }));
             }
             Err(Error::DecodeError(_)) | Err(Error::IoError(_)) => continue,
             Err(e) => return Err(e.into()),
         }
     }
 
-    let max = frames.iter().cloned().fold(0.0_f32, f32::max);
-    if max == 0.0 {
-        return Ok(vec![0; frames.len()]);
-    }
-
-    Ok(frames
-        .iter()
-        .map(|f| ((f / FULL_SCALE).clamp(0.0, 1.0) * 255.0).round() as u8)
-        .collect())
+    Ok(frames)
 }
 
 fn bars(gains: &[u8], count: usize) -> Vec<u32> {
@@ -745,6 +787,7 @@ pub enum UserEvent {
     SetDarkMode(bool),
     Optimize(Job),
     SetGains(Vec<u8>),
+    SetMove(Vec<u32>, Vec<u8>),
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -784,8 +827,18 @@ mod wasm {
     }
 
     #[wasm_bindgen]
+    pub fn set_move(order: Vec<u32>, gains: Vec<u8>) -> Result<(), JsError> {
+        send(UserEvent::SetMove(order, gains))
+    }
+
+    #[wasm_bindgen]
     pub fn waveform(bytes: Vec<u8>) -> Result<Vec<u8>, JsError> {
-        get_gains(&bytes).map_err(|e| JsError::new(&format!("{e:#}")))
+        get_gains(bytes).map_err(|e| JsError::new(&format!("{e:#}")))
+    }
+
+    #[wasm_bindgen]
+    pub fn swap_duration() -> f32 {
+        SWAP_DURATION
     }
 
     pub fn _optimize(job: Job) -> Result<(), JsError> {
@@ -814,6 +867,15 @@ pub struct State {
     dark_mode: bool,
     dm_buffer: wgpu::Buffer,
     dm_bind_group: wgpu::BindGroup,
+    move_buffer: wgpu::Buffer,
+    move_bind_group: wgpu::BindGroup,
+    dest_layout: wgpu::BindGroupLayout,
+    dest_bind_group: wgpu::BindGroup,
+    positions: Vec<u32>,
+    positions_buffer: wgpu::Buffer,
+    queued: Option<(Vec<u32>, Vec<u8>)>,
+    shown_order: Vec<u32>,
+    motion: Option<Motion>,
 }
 
 impl State {
@@ -952,10 +1014,66 @@ impl State {
             }],
         });
 
+        let move_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Move Settings Buffer"),
+            contents: bytemuck::bytes_of(&MoveSettings::new(0.0, 0)),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+
+        let move_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Move Settings Layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+
+        let move_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Move Settings Bind Group"),
+            layout: &move_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: move_buffer.as_entire_binding(),
+            }],
+        });
+
+        let positions_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Position Layout Buffer"),
+            contents: bytemuck::cast_slice(&[0u32; 8]),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        });
+
+        let dest_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Position Layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+
+        let dest_bind_group = make_dest_group(&device, &dest_layout, &positions_buffer);
+
         let render_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("Render Pipeline Layout"),
-                bind_group_layouts: &[Some(&gains_layout), Some(&dm_bind_group_layout)],
+                bind_group_layouts: &[
+                    Some(&gains_layout),
+                    Some(&dm_bind_group_layout),
+                    Some(&move_layout),
+                    Some(&dest_layout),
+                ],
                 immediate_size: 0,
             });
 
@@ -1015,6 +1133,15 @@ impl State {
             gains_buffer,
             gains_layout,
             gains_bind_group,
+            move_buffer,
+            move_bind_group,
+            dest_layout,
+            dest_bind_group,
+            positions: Vec::new(),
+            positions_buffer,
+            queued: None,
+            shown_order: Vec::new(),
+            motion: None,
         })
     }
 
@@ -1023,10 +1150,23 @@ impl State {
     }
 
     pub fn set_bytes(&mut self, bytes: &[u8]) -> anyhow::Result<()> {
-        self.gains = Some(get_gains(bytes)?);
+        let g = get_gains(bytes.to_vec())?;
+        self.cancel_motion();
+        self.shown_order.clear();
+        self.gains = Some(g);
         self.rebuild_bars();
+        self.reset_positions();
         self.sync_gpu_buffer();
         Ok(())
+    }
+
+    pub fn set_gains(&mut self, gains: Vec<u8>) {
+        self.cancel_motion();
+        self.shown_order.clear();
+        self.gains = Some(gains);
+        self.rebuild_bars();
+        self.reset_positions();
+        self.sync_gpu_buffer();
     }
 
     pub fn set_dark_mode(&mut self, on: bool) {
@@ -1057,11 +1197,154 @@ impl State {
         self.rebuild_bind_group();
     }
 
+    fn write_move(&self, time: f32, active: bool) {
+        self.queue.write_buffer(
+            &self.move_buffer,
+            0,
+            bytemuck::bytes_of(&MoveSettings::new(time, active as u32)),
+        );
+    }
+
+    fn sync_positions(&mut self) {
+        let needed = (self.positions.len() * 2 * std::mem::size_of::<u32>()) as u64;
+        if needed > self.positions_buffer.size() {
+            self.positions_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Position Layout Buffer"),
+                size: needed.next_power_of_two().max(MIN_BUFFER_SIZE),
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.dest_bind_group =
+                make_dest_group(&self.device, &self.dest_layout, &self.positions_buffer);
+        }
+        if !self.positions.is_empty() {
+            let mut layout = Vec::with_capacity(self.positions.len() * 2);
+            for &position in &self.positions {
+                layout.extend_from_slice(&[position, position]);
+            }
+            self.queue
+                .write_buffer(&self.positions_buffer, 0, bytemuck::cast_slice(&layout));
+        }
+    }
+
+    fn sync_dest(&mut self, dest: &[u32]) {
+        let needed = (self.positions.len() * 2 * std::mem::size_of::<u32>()) as u64;
+        if needed > self.positions_buffer.size() {
+            self.positions_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Position Layout Buffer"),
+                size: needed.next_power_of_two().max(MIN_BUFFER_SIZE),
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.dest_bind_group =
+                make_dest_group(&self.device, &self.dest_layout, &self.positions_buffer);
+        }
+        if !dest.is_empty() {
+            let mut layout = Vec::with_capacity(self.positions.len() * 2);
+            for (&position, &destination) in self.positions.iter().zip(dest) {
+                layout.extend_from_slice(&[position, destination]);
+            }
+            self.queue
+                .write_buffer(&self.positions_buffer, 0, bytemuck::cast_slice(&layout));
+        }
+    }
+
+    fn reset_positions(&mut self) {
+        self.positions = (0..self.bar_values.len() as u32).collect();
+        self.sync_positions();
+    }
+
+    fn cancel_motion(&mut self) {
+        self.queued = None;
+        if let Some(m) = self.motion.take() {
+            self.write_move(0.0, false);
+            self.positions = m.positions;
+            self.sync_positions();
+            self.shown_order = m.order;
+            self.gains = Some(m.gains);
+        }
+    }
+
+    fn apply_final(&mut self, order: Vec<u32>, gains: Vec<u8>) {
+        self.shown_order = order;
+        self.gains = Some(gains);
+    }
+
+    pub fn set_move(&mut self, order: Vec<u32>, gains: Vec<u8>) {
+        if self.motion.is_some() {
+            self.queued = Some((order, gains));
+        } else {
+            self.start_motion(order, gains);
+        }
+    }
+
+    fn start_motion(&mut self, order: Vec<u32>, gains: Vec<u8>) {
+        let count = self.bar_values.len();
+        let n = order.len();
+
+        if count == 0 || n == 0 {
+            self.apply_final(order, gains);
+            return;
+        }
+
+        if self.positions.len() != count {
+            self.reset_positions();
+        }
+
+        if self.shown_order.len() != n {
+            self.shown_order = (0..n as u32).collect();
+        }
+
+        let mut inverse = vec![0usize; n];
+
+        for (i, &value) in order.iter().enumerate() {
+            if (value as usize) < n {
+                inverse[value as usize] = i;
+            }
+        }
+
+        let mut dest = vec![0u32; count];
+        let mut sorted: Vec<usize> = (0..count).collect();
+
+        sorted.sort_by(|&a, &b| {
+            let ca = a * n / count;
+            let cb = b * n / count;
+
+            let sa = (ca * count).div_ceil(n);
+            let sb = (cb * count).div_ceil(n);
+            let ea = ((ca + 1) * count).div_ceil(n);
+            let eb = ((cb + 1) * count).div_ceil(n);
+
+            let ka = inverse[ca] as f64 + (a - sa) as f64 / (ea - sa) as f64;
+            let kb = inverse[cb] as f64 + (b - sb) as f64 / (eb - sb) as f64;
+
+            ka.total_cmp(&kb)
+        });
+
+        for (slot, bar) in sorted.into_iter().enumerate() {
+            dest[bar] = slot as u32;
+        }
+
+        self.flush_bars();
+
+        self.sync_dest(&dest);
+
+        self.write_move(0.0, true);
+
+        self.motion = Some(Motion {
+            started: Instant::now(),
+            order,
+            gains,
+            positions: dest,
+        });
+    }
+
     fn rebuild_bars(&mut self) {
+        self.cancel_motion();
         let Some(gains) = &self.gains else {
             return;
         };
-        self.bar_values = bars(gains, self.config.width as usize);
+        self.bar_values = bars(&gains, self.config.width as usize);
         self.bars_dirty = true;
     }
 
@@ -1105,10 +1388,11 @@ impl State {
             return;
         }
         self.rebuild_bars();
+        self.reset_positions();
         self.sync_gpu_buffer();
     }
 
-    fn update(&mut self) {
+    fn flush_bars(&mut self) {
         if self.bars_dirty {
             if !self.bar_values.is_empty() {
                 self.queue.write_buffer(
@@ -1118,6 +1402,32 @@ impl State {
                 );
             }
             self.bars_dirty = false;
+        }
+    }
+
+    fn update(&mut self) {
+        self.flush_bars();
+
+        let t = self
+            .motion
+            .as_ref()
+            .map(|m| m.started.elapsed().as_secs_f32() / SWAP_DURATION);
+
+        if let Some(t) = t {
+            if t >= 1.0 {
+                let m = self.motion.take().unwrap();
+                let q = self.queued.take();
+                self.positions = m.positions;
+                self.sync_positions();
+                self.write_move(0.0, false);
+                self.apply_final(m.order, m.gains);
+                self.flush_bars();
+                if let Some((o, g)) = q {
+                    self.start_motion(o, g);
+                }
+            } else {
+                self.write_move(t, true);
+            }
         }
     }
 
@@ -1177,6 +1487,8 @@ impl State {
                 render_pass.set_pipeline(&self.render_pipeline);
                 render_pass.set_bind_group(0, &self.gains_bind_group, &[]);
                 render_pass.set_bind_group(1, &self.dm_bind_group, &[]);
+                render_pass.set_bind_group(2, &self.move_bind_group, &[]);
+                render_pass.set_bind_group(3, &self.dest_bind_group, &[]);
                 render_pass.draw(0..6, 0..self.bar_values.len() as u32);
             }
         }
@@ -1185,12 +1497,6 @@ impl State {
         self.queue.present(output);
 
         Ok(())
-    }
-
-    pub fn set_gains(&mut self, gains: Vec<u8>) {
-        self.gains = Some(gains);
-        self.rebuild_bars();
-        self.sync_gpu_buffer();
     }
 }
 
@@ -1324,6 +1630,11 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::SetGains(g) => {
                 if let Some(state) = &mut self.state {
                     state.set_gains(g);
+                }
+            }
+            UserEvent::SetMove(o, g) => {
+                if let Some(state) = &mut self.state {
+                    state.set_move(o, g);
                 }
             }
         }

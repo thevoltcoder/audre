@@ -7,7 +7,8 @@ rustflags = [
     "-C", "link-arg=--export=__wasm_init_tls",
     "-C", "link-arg=--export=__tls_size",
     "-C", "link-arg=--export=__tls_align",
-    "-C", "link-arg=--export=__tls_base"
+    "-C", "link-arg=--export=__tls_base",
+    "-C", "link-arg=--max-memory=4294967296",
 ]
 
 [unstable]
