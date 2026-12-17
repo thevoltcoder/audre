@@ -1293,6 +1293,12 @@ impl State {
 
         if self.shown_order.len() != n {
             self.shown_order = (0..n as u32).collect();
+            let mut original = vec![0; n];
+            for (&o, &g) in order.iter().zip(&gains) {
+                original[o as usize] = g;
+            }
+            self.bar_values = bars(&original, count);
+            self.bars_dirty = true;
         }
 
         let mut inverse = vec![0usize; n];
