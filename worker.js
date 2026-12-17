@@ -59,7 +59,7 @@ self.onmessage = async ({ data }) => {
     } else if (data.type === "run") {
       await setup(data.threads);
 
-      const useGpu = await hasGpu();
+      const useGpu = !data.forceCpu && await hasGpu();
       const result = await audre(
         new Uint8Array(data.file),
         new Uint8Array(data.target),
